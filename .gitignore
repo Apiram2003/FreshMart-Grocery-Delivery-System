@@ -1,0 +1,32 @@
+# Maven build output
+target/
+*.class
+
+# IDE configuration
+.vscode/
+.idea/
+*.iml
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+db.properties
+database.properties
+
+# Log files
+*.log
+logs/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Temporary skill files (reference data only, not part of coursework)
+temp_frontend_design_license.txt
+temp_frontend_design_skill.md
+temp_prisma_database_skill.md
+temp_prisma_orm_skill.md
+
+# Local database backups
+database/backups/
