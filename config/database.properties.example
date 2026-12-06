@@ -1,0 +1,6 @@
+# Database configuration example for FreshMart Grocery Delivery System
+# Copy this file to database.properties and replace values with actual credentials
+
+db.url=jdbc:mariadb://127.0.0.1:3306/freshmart_db
+db.username=freshmart_app
+db.password=REPLACE_WITH_LOCAL_PASSWORD
