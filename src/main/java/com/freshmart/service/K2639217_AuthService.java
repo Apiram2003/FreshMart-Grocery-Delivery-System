@@ -272,6 +272,38 @@ public class K2639217_AuthService {
     }
 
     /**
+     * Normalize Sri Lankan mobile number to +94 format.
+     * - Accepts 10-digit format (e.g., 7712345678 -> +947712345678)
+     * - Accepts +94 format (e.g., +947712345678 stays as-is)
+     * - Rejects invalid formats
+     * 
+     * @param contactNumber Contact number to normalize
+     * @return Normalized +94 format number, or null if invalid
+     */
+    public static String normalizeSriLankanMobile(String contactNumber) {
+        if (contactNumber == null) {
+            return null;
+        }
+        // Remove any whitespace
+        contactNumber = contactNumber.trim().replaceAll("\\s", "");
+        
+        // If already in +94 format, validate and return
+        if (contactNumber.startsWith("+94")) {
+            if (contactNumber.length() == 13 && contactNumber.substring(3).matches("\\d{10}")) {
+                return contactNumber;
+            }
+            return null;
+        }
+        
+        // If 10-digit format, prepend +94
+        if (contactNumber.matches("\\d{10}")) {
+            return "+94" + contactNumber;
+        }
+        
+        return null;
+    }
+
+    /**
      * Check if password meets strength requirements.
      * - Minimum 8 characters
      * - At least one uppercase letter
@@ -319,6 +351,45 @@ public class K2639217_AuthService {
             return false;
         }
         return email.contains("@") && email.indexOf('@') > 0 && email.lastIndexOf('@') < email.length() - 1;
+    }
+
+    /**
+     * Check if email is a duplicate, excluding the current customer's own email.
+     * 
+     * @param connection Active JDBC connection
+     * @param email Email to check for duplicates
+     * @param currentEmail Current customer's email (to exclude from duplicate check)
+     * @return true if email is a duplicate, false otherwise
+     * @throws SQLException if a database access error occurs
+     */
+    public boolean isEmailExistsExcluding(Connection connection, String email, String currentEmail) throws SQLException {
+        String normalizedEmail = email.toLowerCase().trim();
+        // Check if the normalized email exists
+        if (userRepository.isEmailExists(connection, normalizedEmail)) {
+            // Exclude current customer's own email
+            if (currentEmail != null && normalizedEmail.equals(currentEmail.toLowerCase().trim())) {
+                return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Check if full name meets requirements.
+     * - Minimum 2 characters
+     * - Maximum 100 characters
+     * - Contains only letters, spaces, hyphens, and apostrophes
+     * 
+     * @param fullName Full name to validate
+     * @return true if full name is valid
+     */
+    public static boolean isValidFullName(String fullName) {
+        if (fullName == null || fullName.length() < 2 || fullName.length() > 100) {
+            return false;
+        }
+        // Allow letters, spaces, hyphens, and apostrophes
+        return fullName.matches("^[a-zA-Z][a-zA-Z'\\s-]{1,99}$");
     }
 
     /**

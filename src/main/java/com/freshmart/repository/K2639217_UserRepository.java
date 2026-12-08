@@ -27,6 +27,9 @@ public class K2639217_UserRepository {
     /** SQL to check if NIC already exists. */
     private static final String CHECK_NIC_EXISTS = "SELECT COUNT(*) FROM customers WHERE nic = ?";
 
+    /** SQL to update user email. */
+    private static final String UPDATE_USER_EMAIL = "UPDATE users SET email = ? WHERE id = ?";
+
     /** SQL to insert a new user account. */
     private static final String INSERT_USER = "INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)";
 
@@ -129,6 +132,22 @@ public class K2639217_UserRepository {
             }
         }
         return false;
+    }
+
+    /**
+     * Update user email in the users table.
+     * 
+     * @param connection Active JDBC connection (caller-owned transaction)
+     * @param userId User ID
+     * @param newEmail New email address
+     * @throws SQLException if a database access error occurs
+     */
+    public void updateEmail(Connection connection, long userId, String newEmail) throws SQLException {
+        try (PreparedStatement stmt = connection.prepareStatement(UPDATE_USER_EMAIL)) {
+            stmt.setString(1, newEmail);
+            stmt.setLong(2, userId);
+            stmt.executeUpdate();
+        }
     }
 
     /**

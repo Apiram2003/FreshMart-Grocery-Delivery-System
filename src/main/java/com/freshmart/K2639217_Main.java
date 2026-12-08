@@ -11,6 +11,8 @@ import com.freshmart.repository.K2639217_UserRepository;
 import com.freshmart.repository.K2639217_CustomerRepository;
 import com.freshmart.service.K2639217_AuthService;
 import com.freshmart.session.K2639217_SessionManager;
+import java.util.prefs.Preferences;
+import java.util.prefs.Preferences;
 
 import javax.swing.*;
 import java.awt.*;
@@ -51,6 +53,7 @@ public class K2639217_Main {
     // Authentication components
     private K2639217_AuthService authService;
     private K2639217_SessionManager sessionManager;
+    private Preferences preferences; // For Remember Me
     private K2639217_UserRepository userRepository;
     private K2639217_CustomerRepository customerRepository;
     private Connection databaseConnection;
@@ -59,6 +62,7 @@ public class K2639217_Main {
     private JTextField loginIdentifierField;
     private JPasswordField loginPasswordField;
     private JLabel loginErrorLabel;
+    private JCheckBox rememberMe; // For Remember Me functionality
 
     // Register screen components
     private JTextField regNicField;
@@ -115,6 +119,9 @@ public class K2639217_Main {
         sessionManager = new K2639217_SessionManager();
         userRepository = new K2639217_UserRepository();
         customerRepository = new K2639217_CustomerRepository();
+
+        // Initialize preferences for Remember Me
+        preferences = Preferences.userRoot().node("freshmart");
 
         // Initialize AuthService with repositories and connection
         authService = new K2639217_AuthService(userRepository, customerRepository);
@@ -208,6 +215,14 @@ public class K2639217_Main {
         welcome.setHorizontalAlignment(SwingConstants.CENTER);
         welcome.setBorder(BorderFactory.createEmptyBorder(20, 20, 10, 20));
 
+        // Restore remembered identifier from preferences
+        String rememberedId = preferences.get(" rememberedIdentifier", "");
+        if (!rememberedId.isEmpty()) {
+            loginIdentifierField.setText(rememberedId);
+            // Check the Remember Me box if there's a remembered identifier
+            rememberMe.setSelected(true);
+        }
+
         JLabel loginSubtitle = new JLabel("Sign in to your FreshMart account");
         loginSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 14));
         loginSubtitle.setForeground(SECONDARY_TEXT);
@@ -260,7 +275,7 @@ public class K2639217_Main {
 
         // Remember Me checkbox
         fgbc.gridx = 0; fgbc.gridy = 5;
-        JCheckBox rememberMe = new JCheckBox("Remember Me");
+        rememberMe = new JCheckBox("Remember Me");
         rememberMe.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         rememberMe.setForeground(MAIN_TEXT);
         rememberMe.setBackground(Color.WHITE);
@@ -378,19 +393,35 @@ public class K2639217_Main {
                         // Redirect to appropriate home screen
                         if (user instanceof K2639217_Administrator) {
                             showHomeAdmin();
+                            // Remember identifier for administrators
+                            if (rememberMe.isSelected()) {
+                                preferences.put(" rememberedIdentifier", loginIdentifierField.getText().trim());
+                            }
                         } else if (user instanceof K2639217_Customer) {
                             showHomeCustomer((K2639217_Customer) user);
+                            // Remember identifier for customers
+                            if (rememberMe.isSelected()) {
+                                preferences.put(" rememberedIdentifier", loginIdentifierField.getText().trim());
+                            }
                         }
                     } else {
                         showError(loginErrorLabel, "Invalid username/email or password. Please try again.");
                         // Clear password field
                         loginPasswordField.setText("");
+                        // Clear remembered identifier if login fails and Remember Me was checked
+                        if (rememberMe.isSelected()) {
+                            preferences.remove(" rememberedIdentifier");
+                        }
                     }
                 } catch (Exception e) {
                     // Authentication failed - show generic error
                     // Password already cleared by SwingWorker
                     showError(loginErrorLabel, "Authentication failed. Please check your credentials.");
                     loginPasswordField.setText("");
+                    // Clear remembered identifier if login fails and Remember Me was checked
+                    if (rememberMe.isSelected()) {
+                        preferences.remove(" rememberedIdentifier");
+                    }
                 }
             }
         };
@@ -801,21 +832,20 @@ public class K2639217_Main {
         centerPanel.setBackground(LIGHT_GREEN);
         centerPanel.setBorder(BorderFactory.createEmptyBorder(40, 40, 40, 40));
 
-        JLabel welcome = new JLabel("Welcome, Customer");
+        JLabel welcome = new JLabel("Welcome, Administrator");
         welcome.setFont(new Font("Segoe UI", Font.BOLD, 32));
         welcome.setForeground(MAIN_TEXT);
         welcome.setHorizontalAlignment(SwingConstants.CENTER);
         welcome.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
 
-        // Customer info
-        JLabel customerInfo = new JLabel(
-            "<html>Customer ID: " + customer.getId() +
-            "<br>Email: " + (customer.getEmail() != null ? customer.getEmail() : "Not provided") +
-            "</html>");
-        customerInfo.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        customerInfo.setForeground(SECONDARY_TEXT);
-        customerInfo.setHorizontalAlignment(SwingConstants.CENTER);
-        customerInfo.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
+        // Administrator info
+        JLabel adminInfo = new JLabel(
+            "<html>Administrator ID: " + 1 +
+            "<br>Session active</html>");
+        adminInfo.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        adminInfo.setForeground(SECONDARY_TEXT);
+        adminInfo.setHorizontalAlignment(SwingConstants.CENTER);
+        adminInfo.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
 
         // Buttons panel
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 30, 30));
@@ -850,7 +880,7 @@ public class K2639217_Main {
         buttonPanel.add(logoutBtn);
 
         centerPanel.add(welcome, BorderLayout.NORTH);
-        centerPanel.add(customerInfo, BorderLayout.CENTER);
+        centerPanel.add(adminInfo, BorderLayout.CENTER);
         centerPanel.add(buttonPanel, BorderLayout.SOUTH);
 
         // Bottom bar
@@ -1059,82 +1089,84 @@ public class K2639217_Main {
 
         topBar.add(profileTitle, BorderLayout.CENTER);
 
-        // Content panel
+        // Content panel with editable form
         JPanel contentPanel = new JPanel(new BorderLayout());
         contentPanel.setBackground(LIGHT_GREEN);
-        contentPanel.setBorder(BorderFactory.createEmptyBorder(40, 40, 40, 40));
+        contentPanel.setBorder(BorderFactory.createEmptyBorder(20, 30, 20, 30));
 
-        // Display panel with two-column layout
-        JPanel displayPanel = new JPanel(new GridBagLayout());
-        displayPanel.setBackground(LIGHT_GREEN);
+        // Form panel with editable fields
+        JPanel formPanel = new JPanel(new GridBagLayout());
+        formPanel.setBackground(LIGHT_GREEN);
+        formPanel.setBorder(BorderFactory.createEmptyBorder(15, 25, 15, 25));
         GridBagConstraints dgbc = new GridBagConstraints();
-        dgbc.insets = new Insets(8, 12, 8, 12);
+        dgbc.insets = new Insets(8, 10, 8, 10);
         dgbc.fill = GridBagConstraints.HORIZONTAL;
 
-        // NIC
+        // NIC field (read-only, displayed but not editable)
         dgbc.gridx = 0; dgbc.gridy = 0;
-        displayPanel.add(new JLabel("NIC:"), dgbc);
+        formPanel.add(new JLabel("NIC:"), dgbc);
         dgbc.gridx = 1;
-        JTextField nicDisplay = new JTextField(20);
-        nicDisplay.setEditable(false);
-        nicDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        nicDisplay.setBackground(Color.WHITE);
-        nicDisplay.setBorder(BorderFactory.createCompoundBorder(
+        JTextField nicField = new JTextField(20);
+        nicField.setEditable(false);
+        nicField.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        nicField.setBackground(Color.WHITE);
+        nicField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(BORDER),
                 BorderFactory.createEmptyBorder(4, 8, 4, 8)));
-        displayPanel.add(nicDisplay, dgbc);
+        nicField.setText(customer.getNic() != null ? customer.getNic() : "Not provided");
+        formPanel.add(nicField, dgbc);
 
-        // Full Name
+        // Full Name field (editable)
         dgbc.gridx = 0; dgbc.gridy = 1;
-        displayPanel.add(new JLabel("Full Name:"), dgbc);
+        formPanel.add(new JLabel("Full Name:"), dgbc);
         dgbc.gridx = 1;
-        JTextField fullNameDisplay = new JTextField(20);
-        fullNameDisplay.setEditable(false);
-        fullNameDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        fullNameDisplay.setBackground(Color.WHITE);
-        fullNameDisplay.setBorder(BorderFactory.createCompoundBorder(
+        JTextField fullNameField = new JTextField(20);
+        fullNameField.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        fullNameField.setBackground(Color.WHITE);
+        fullNameField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(BORDER),
                 BorderFactory.createEmptyBorder(4, 8, 4, 8)));
-        displayPanel.add(fullNameDisplay, dgbc);
+        fullNameField.setText(customer.getFullName() != null ? customer.getFullName() : "");
+        formPanel.add(fullNameField, dgbc);
 
-        // Contact Number
+        // Contact Number field (editable)
         dgbc.gridx = 0; dgbc.gridy = 2;
-        displayPanel.add(new JLabel("Contact:"), dgbc);
+        formPanel.add(new JLabel("Contact Number:"), dgbc);
         dgbc.gridx = 1;
-        JTextField contactDisplay = new JTextField(20);
-        contactDisplay.setEditable(false);
-        contactDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        contactDisplay.setBackground(Color.WHITE);
-        contactDisplay.setBorder(BorderFactory.createCompoundBorder(
+        JTextField contactField = new JTextField(20);
+        contactField.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        contactField.setBackground(Color.WHITE);
+        contactField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(BORDER),
                 BorderFactory.createEmptyBorder(4, 8, 4, 8)));
-        displayPanel.add(contactDisplay, dgbc);
+        contactField.setText(customer.getContactNumber() != null ? customer.getContactNumber() : "");
+        formPanel.add(contactField, dgbc);
 
-        // Delivery Address
+        // Delivery Address field (editable)
         dgbc.gridx = 0; dgbc.gridy = 3;
-        displayPanel.add(new JLabel("Address:"), dgbc);
+        formPanel.add(new JLabel("Delivery Address:"), dgbc);
         dgbc.gridx = 1;
-        JTextField addressDisplay = new JTextField(20);
-        addressDisplay.setEditable(false);
-        addressDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        addressDisplay.setBackground(Color.WHITE);
-        addressDisplay.setBorder(BorderFactory.createCompoundBorder(
+        JTextField addressField = new JTextField(20);
+        addressField.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        addressField.setBackground(Color.WHITE);
+        addressField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(BORDER),
                 BorderFactory.createEmptyBorder(4, 8, 4, 8)));
-        displayPanel.add(addressDisplay, dgbc);
+        addressField.setText(customer.getDefaultDeliveryAddress() != null ? customer.getDefaultDeliveryAddress() : "");
+        formPanel.add(addressField, dgbc);
 
-        // Email
+        // Email field (editable, requires current password verification for changes)
         dgbc.gridx = 0; dgbc.gridy = 4;
-        displayPanel.add(new JLabel("Email:"), dgbc);
+        formPanel.add(new JLabel("Email:"), dgbc);
         dgbc.gridx = 1;
-        JTextField emailDisplay = new JTextField(20);
-        emailDisplay.setEditable(false);
-        emailDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        emailDisplay.setBackground(Color.WHITE);
-        emailDisplay.setBorder(BorderFactory.createCompoundBorder(
+        JTextField emailField = new JTextField(20);
+        emailField.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        emailField.setBackground(Color.WHITE);
+        emailField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(BORDER),
                 BorderFactory.createEmptyBorder(4, 8, 4, 8)));
-        displayPanel.add(emailDisplay, dgbc);
+        emailField.setText(customer.getEmail() != null ? customer.getEmail() : "");
+        formPanel.add(emailField, dgbc);
 
         // Error label
         profileErrorLabel = new JLabel("");
@@ -1142,7 +1174,7 @@ public class K2639217_Main {
         profileErrorLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         profileErrorLabel.setVisible(false);
         dgbc.gridx = 0; dgbc.gridy = 5; dgbc.gridwidth = 2;
-        displayPanel.add(profileErrorLabel, dgbc);
+        formPanel.add(profileErrorLabel, dgbc);
 
         // Update Profile button
         JButton updateBtn = new JButton("Update Profile");
@@ -1175,7 +1207,7 @@ public class K2639217_Main {
         buttonPane.add(logoutBtn);
 
         // Assemble content
-        contentPanel.add(displayPanel, BorderLayout.CENTER);
+        contentPanel.add(formPanel, BorderLayout.CENTER);
         contentPanel.add(updateBtn, BorderLayout.PAGE_END); // below the form, left-aligned
         contentPanel.add(buttonPane, BorderLayout.SOUTH);
 
@@ -1189,14 +1221,12 @@ public class K2639217_Main {
         cardLayout.show(cardPanel, "profile");
         frame.pack();
 
-        // Initialize displays with customer data
-        if (customer != null) {
-            nicDisplay.setText(customer.getNic() != null ? customer.getNic() : "Not provided");
-            fullNameDisplay.setText(customer.getFullName() != null ? customer.getFullName() : "Not provided");
-            contactDisplay.setText(customer.getContactNumber() != null ? customer.getContactNumber() : "Not provided");
-            addressDisplay.setText(customer.getDefaultDeliveryAddress() != null ? customer.getDefaultDeliveryAddress() : "Not provided");
-            emailDisplay.setText(customer.getEmail() != null ? customer.getEmail() : "Not provided");
-        }
+        // Initialize fields with customer data
+        nicField.setText(customer.getNic() != null ? customer.getNic() : "Not provided");
+        fullNameField.setText(customer.getFullName() != null ? customer.getFullName() : "");
+        contactField.setText(customer.getContactNumber() != null ? customer.getContactNumber() : "");
+        addressField.setText(customer.getDefaultDeliveryAddress() != null ? customer.getDefaultDeliveryAddress() : "");
+        emailField.setText(customer.getEmail() != null ? customer.getEmail() : "");
 
         // Store current customer for later use
         currentCustomer = customer;
