@@ -125,8 +125,8 @@ public class K2639217_Main {
         cardPanel = new JPanel(cardLayout);
         cardPanel.setBackground(BACKGROUND);
 
-        // Show login screen initially
-        showScreen(SCREEN_LOGIN);
+        // Show login screen initially (this adds the login panel to cardPanel)
+        showLoginScreen();
 
         // Add card panel to frame
         frame.add(cardPanel);
