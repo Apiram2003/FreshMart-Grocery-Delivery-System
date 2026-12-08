@@ -33,10 +33,15 @@ public class K2639217_Main {
     private static final String SCREEN_HOME_GUEST = "home_guest";
 
     // UI Colors (FreshMart design spec)
-    private static final Color PRIMARY_GREEN = new Color(22, 128, 75);
-    private static final Color BACKGROUND = new Color(243, 244, 246);
-    private static final Color MAIN_TEXT = new Color(31, 41, 55);
-    private static final Color ERROR_RED = new Color(220, 38, 38);
+    private static final Color PRIMARY_GREEN = new Color(22, 128, 75);   // #16804B
+    private static final Color DARK_GREEN = new Color(18, 105, 60);      // #12653B
+    private static final Color LIGHT_GREEN = new Color(232, 245, 237);    // #E8F5ED
+    private static final Color BACKGROUND = new Color(243, 244, 246);     // #F3F4F6
+    private static final Color CARD_BACKGROUND = new Color(255, 255, 255); // #FFFFFF
+    private static final Color MAIN_TEXT = new Color(31, 41, 55);         // #1F2937
+    private static final Color SECONDARY_TEXT = new Color(107, 114, 128); // #6B7280
+    private static final Color BORDER = new Color(229, 231, 235);         // #E5E7EB
+    private static final Color ERROR_RED = new Color(220, 38, 38);        // #DC2626
 
     // Main frame and card layout
     private JFrame frame;
@@ -145,87 +150,175 @@ public class K2639217_Main {
     }
 
     /**
-     * Shows the login screen with FreshMart branding.
+     * Shows the login screen with a professional centered authentication container.
+     * Left panel: Green branding (≈40% width).
+     * Right panel: White authentication form (≈60% width).
      */
     private void showLoginScreen() {
-        JPanel panel = new JPanel(new BorderLayout(10, 10));
-        panel.setBackground(BACKGROUND);
+        // Main centered container: ~1000 x ~620, responsive to window space
+        JPanel centerContainer = new JPanel(new GridBagLayout());
+        centerContainer.setBackground(BACKGROUND);
+        centerContainer.setPreferredSize(new Dimension(1000, 620));
+        centerContainer.setMinimumSize(new Dimension(800, 500));
+        centerContainer.setMaximumSize(new Dimension(1200, 700));
 
-        // Header with branding
-        JLabel header = new JLabel("FreshMart");
-        header.setFont(new Font("Segoe UI", Font.BOLD, 32));
-        header.setForeground(PRIMARY_GREEN);
-        header.setBorder(BorderFactory.createEmptyBorder(20, 20, 10, 20));
-
-        JLabel subtitle = new JLabel("Grocery Delivery System");
-        subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        subtitle.setForeground(MAIN_TEXT);
-        subtitle.setBorder(BorderFactory.createEmptyBorder(0, 20, 20, 20));
-
-        panel.add(header, BorderLayout.NORTH);
-        panel.add(subtitle, BorderLayout.CENTER);
-
-        // Form panel
-        JPanel formPanel = new JPanel(new GridBagLayout());
-        formPanel.setBackground(BACKGROUND);
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5);
+        gbc.insets = new Insets(10, 10, 10, 10);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        // Username/Email label and field
-        gbc.gridx = 0; gbc.gridy = 0;
-        formPanel.add(new JLabel("Username or Email:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
-        loginIdentifierField = new JTextField(20);
-        formPanel.add(loginIdentifierField, gbc);
-        gbc.gridwidth = 1;
+        // ========== LEFT BRANDING PANEL (≈40% width) ==========
+        JPanel leftPanel = new JPanel(new BorderLayout(0, 15));
+        leftPanel.setBackground(PRIMARY_GREEN);
+        leftPanel.setPreferredSize(new Dimension(400, 620));
+        leftPanel.setMinimumSize(new Dimension(350, 500));
+        leftPanel.setMaximumSize(new Dimension(450, 700));
 
-        // Password label and field
-        gbc.gridx = 0; gbc.gridy = 1;
-        formPanel.add(new JLabel("Password:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
+        // FreshMart branding
+        JLabel brandTitle = new JLabel("FreshMart");
+        brandTitle.setFont(new Font("Segoe UI", Font.BOLD, 36));
+        brandTitle.setForeground(Color.WHITE);
+        brandTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
+        brandTitle.setBorder(BorderFactory.createEmptyBorder(40, 20, 20, 20));
+
+        JLabel brandSubtitle = new JLabel("Grocery Delivery System");
+        brandSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        brandSubtitle.setForeground(new Color(230, 240, 230));
+        brandSubtitle.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel brandDesc = new JLabel("FreshMart Grocery Delivery");
+        brandDesc.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        brandDesc.setForeground(new Color(180, 200, 180));
+        brandDesc.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        leftPanel.add(brandTitle, BorderLayout.NORTH);
+        leftPanel.add(brandSubtitle, BorderLayout.CENTER);
+        leftPanel.add(brandDesc, BorderLayout.SOUTH);
+
+        // ========== RIGHT AUTHENTICATION PANEL (≈60% width) ==========
+        JPanel rightPanel = new JPanel(new BorderLayout(0, 20));
+        rightPanel.setBackground(Color.WHITE);
+        rightPanel.setPreferredSize(new Dimension(600, 620));
+        rightPanel.setMinimumSize(new Dimension(500, 500));
+        rightPanel.setMaximumSize(new Dimension(650, 700));
+
+        // Welcome section
+        JLabel welcome = new JLabel("Welcome Back");
+        welcome.setFont(new Font("Segoe UI", Font.BOLD, 26));
+        welcome.setForeground(MAIN_TEXT);
+        welcome.setHorizontalAlignment(SwingConstants.CENTER);
+        welcome.setBorder(BorderFactory.createEmptyBorder(20, 20, 10, 20));
+
+        JLabel loginSubtitle = new JLabel("Sign in to your FreshMart account");
+        loginSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        loginSubtitle.setForeground(SECONDARY_TEXT);
+        loginSubtitle.setHorizontalAlignment(SwingConstants.CENTER);
+
+        // Form panel with GridBagLayout
+        JPanel formPanel = new JPanel(new GridBagLayout());
+        formPanel.setBackground(Color.WHITE);
+        GridBagConstraints fgbc = new GridBagConstraints();
+        fgbc.insets = new Insets(6, 8, 6, 8);
+        fgbc.fill = GridBagConstraints.HORIZONTAL;
+        fgbc.gridx = 0; fgbc.gridy = 0;
+
+        // Username/Email field
+        fgbc.gridx = 0; fgbc.gridy = 0;
+        formPanel.add(new JLabel("Username or Email:"), fgbc);
+        fgbc.gridx = 0; fgbc.gridy = 1;
+        loginIdentifierField = new JTextField(20);
+        loginIdentifierField.setPreferredSize(new Dimension(250, 32));
+        loginIdentifierField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(loginIdentifierField, fgbc);
+
+        // Password field
+        fgbc.gridx = 0; fgbc.gridy = 2;
+        formPanel.add(new JLabel("Password:"), fgbc);
+        fgbc.gridx = 0; fgbc.gridy = 3;
         loginPasswordField = new JPasswordField(20);
-        formPanel.add(loginPasswordField, gbc);
-        gbc.gridwidth = 1;
+        loginPasswordField.setPreferredSize(new Dimension(250, 32));
+        loginPasswordField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(loginPasswordField, fgbc);
+
+        // Show/Hide Password checkbox
+        fgbc.gridx = 0; fgbc.gridy = 4;
+        JCheckBox showPasswordBox = new JCheckBox("Show password");
+        showPasswordBox.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        showPasswordBox.setForeground(MAIN_TEXT);
+        showPasswordBox.setBackground(Color.WHITE);
+        showPasswordBox.addActionListener(e -> {
+            if (showPasswordBox.isSelected()) {
+                loginPasswordField.setEchoChar((char) 0);
+            } else {
+                loginPasswordField.setEchoChar('•');
+            }
+        });
+        formPanel.add(showPasswordBox, fgbc);
+
+        // Remember Me checkbox
+        fgbc.gridx = 0; fgbc.gridy = 5;
+        JCheckBox rememberMe = new JCheckBox("Remember Me");
+        rememberMe.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        rememberMe.setForeground(MAIN_TEXT);
+        rememberMe.setBackground(Color.WHITE);
+        formPanel.add(rememberMe, fgbc);
 
         // Error label
-        gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 3;
         loginErrorLabel = new JLabel("");
         loginErrorLabel.setForeground(ERROR_RED);
         loginErrorLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         loginErrorLabel.setVisible(false);
-        formPanel.add(loginErrorLabel, gbc);
+        fgbc.gridx = 0; fgbc.gridy = 6; fgbc.gridwidth = 1;
+        formPanel.add(loginErrorLabel, fgbc);
 
-        // Button panel
-        JPanel buttonPanel = new JPanel();
-        buttonPanel.setBackground(BACKGROUND);
-        buttonPanel.setLayout(new FlowLayout(FlowLayout.CENTER, 15, 20));
-
+        // Sign In button (full width, green)
+        fgbc.gridx = 0; fgbc.gridy = 7; fgbc.gridwidth = 1;
         JButton signInBtn = new JButton("Sign In");
         signInBtn.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        signInBtn.setBackground(PRIMARY_GREEN);
+        signInBtn.setForeground(Color.WHITE);
+        signInBtn.setFocusPainted(false);
+        signInBtn.setPreferredSize(new Dimension(250, 36));
         signInBtn.addActionListener(e -> authenticateLogin());
+        formPanel.add(signInBtn, fgbc);
 
+        // Create Account action
+        fgbc.gridx = 0; fgbc.gridy = 8; fgbc.gridwidth = 1;
         JButton createAccBtn = new JButton("Create Account");
         createAccBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        createAccBtn.setForeground(PRIMARY_GREEN);
+        createAccBtn.setFocusPainted(false);
         createAccBtn.addActionListener(e -> showRegisterScreen());
+        formPanel.add(createAccBtn, fgbc);
 
+        // Continue as Guest button
+        fgbc.gridx = 0; fgbc.gridy = 9; fgbc.gridwidth = 1;
         JButton guestBtn = new JButton("Continue as Guest");
         guestBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        guestBtn.setForeground(SECONDARY_TEXT);
+        guestBtn.setFocusPainted(false);
         guestBtn.addActionListener(e -> startGuestSession());
+        formPanel.add(guestBtn, fgbc);
 
-        buttonPanel.add(signInBtn);
-        buttonPanel.add(createAccBtn);
-        buttonPanel.add(guestBtn);
+        // Assemble right panel
+        rightPanel.add(welcome, BorderLayout.NORTH);
+        rightPanel.add(loginSubtitle, BorderLayout.CENTER);
+        rightPanel.add(formPanel, BorderLayout.CENTER);
 
-        // Compose main panel
-        JPanel mainPanel = new JPanel(new BorderLayout(10, 10));
-        mainPanel.setBackground(BACKGROUND);
-        mainPanel.add(formPanel, BorderLayout.CENTER);
-        mainPanel.add(buttonPanel, BorderLayout.SOUTH);
+        // ========== COMBINE LEFT AND RIGHT PANELS IN CONTAINER ==========
+        // Use GridBagLayout with weight proportions for 40/60 split
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0.4; gbc.weighty = 1.0;
+        centerContainer.add(leftPanel, gbc);
+        gbc.gridx = 1; gbc.weightx = 0.6; centerContainer.add(rightPanel, gbc);
 
-        // Add to card panel
-        cardPanel.add(mainPanel, SCREEN_LOGIN);
-        showScreen(SCREEN_LOGIN);
+        // Clear and add to card panel
+        cardPanel.removeAll();
+        cardPanel.add(centerContainer, SCREEN_LOGIN);
+        cardLayout.show(cardPanel, SCREEN_LOGIN);
+        frame.pack();
     }
 
     /**
@@ -317,117 +410,175 @@ public class K2639217_Main {
     }
 
     /**
-     * Shows the registration screen.
+     * Shows the registration screen with a professional two-column form layout.
+     * Fields: NIC, Full Name, Contact Number, Delivery Address, Email, Password, Confirm Password.
+     * Includes Register button and Back to Login action.
+     * Scrolling available if window height is insufficient.
      */
     private void showRegisterScreen() {
-        JPanel panel = new JPanel(new BorderLayout(10, 10));
-        panel.setBackground(BACKGROUND);
+        // Centered registration container
+        JPanel centerContainer = new JPanel(new BorderLayout());
+        centerContainer.setBackground(BACKGROUND);
+        centerContainer.setPreferredSize(new Dimension(1000, 700));
+        centerContainer.setMinimumSize(new Dimension(800, 550));
+        centerContainer.setMaximumSize(new Dimension(1200, 800));
 
-        // Title
-        JLabel title = new JLabel("Create Account");
-        title.setFont(new Font("Segoe UI", Font.BOLD, 32));
-        title.setForeground(PRIMARY_GREEN);
-        title.setBorder(BorderFactory.createEmptyBorder(20, 20, 10, 20));
-        panel.add(title, BorderLayout.NORTH);
+        // Title section
+        JPanel titlePanel = new JPanel(new BorderLayout());
+        titlePanel.setBackground(PRIMARY_GREEN);
+        titlePanel.setPreferredSize(new Dimension(1000, 50));
+        titlePanel.setMinimumSize(new Dimension(800, 50));
+        titlePanel.setMaximumSize(new Dimension(1200, 60));
 
-        // Form panel
+        JLabel regTitle = new JLabel("Create Account");
+        regTitle.setFont(new Font("Segoe UI", Font.BOLD, 32));
+        regTitle.setForeground(Color.WHITE);
+        regTitle.setHorizontalAlignment(SwingConstants.CENTER);
+        regTitle.setBorder(BorderFactory.createEmptyBorder(15, 0, 15, 0));
+
+        JLabel regSubtitle = new JLabel("Register a new customer account");
+        regSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        regSubtitle.setForeground(new Color(200, 230, 200));
+        regSubtitle.setHorizontalAlignment(SwingConstants.CENTER);
+
+        titlePanel.add(regTitle, BorderLayout.CENTER);
+        titlePanel.add(regSubtitle, BorderLayout.SOUTH);
+
+        // Form panel with two-column layout
         JPanel formPanel = new JPanel(new GridBagLayout());
-        formPanel.setBackground(BACKGROUND);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
+        formPanel.setBackground(Color.WHITE);
+        formPanel.setBorder(BorderFactory.createEmptyBorder(20, 30, 20, 30));
+        GridBagConstraints fgbc = new GridBagConstraints();
+        fgbc.insets = new Insets(8, 8, 8, 8);
+        fgbc.fill = GridBagConstraints.HORIZONTAL;
+        fgbc.gridx = 0; fgbc.gridy = 0;
+        fgbc.weightx = 1; fgbc.weighty = 1;
 
-        // NIC field
-        gbc.gridx = 0; gbc.gridy = 0;
-        formPanel.add(new JLabel("NIC:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
+        // Left column fields: NIC, Full Name, Contact Number, Password
+        // Right column fields: Delivery Address, Email, Confirm Password
+
+        // NIC
+        fgbc.gridx = 0; fgbc.gridy = 0;
+        formPanel.add(new JLabel("NIC:"), fgbc);
+        fgbc.gridx = 0; fgbc.gridy = 1;
         regNicField = new JTextField(20);
-        formPanel.add(regNicField, gbc);
-        gbc.gridwidth = 1;
+        regNicField.setPreferredSize(new Dimension(250, 32));
+        regNicField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(regNicField, fgbc);
 
-        // Full name field
-        gbc.gridx = 0; gbc.gridy = 1;
-        formPanel.add(new JLabel("Full Name:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
+        // Full Name
+        fgbc.gridx = 0; fgbc.gridy = 2;
+        formPanel.add(new JLabel("Full Name:"), fgbc);
+        fgbc.gridx = 0; fgbc.gridy = 3;
         regFullNameField = new JTextField(20);
-        formPanel.add(regFullNameField, gbc);
-        gbc.gridwidth = 1;
+        regFullNameField.setPreferredSize(new Dimension(250, 32));
+        regFullNameField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(regFullNameField, fgbc);
 
-        // Contact number field
-        gbc.gridx = 0; gbc.gridy = 2;
-        formPanel.add(new JLabel("Contact Number:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
+        // Contact Number
+        fgbc.gridx = 0; fgbc.gridy = 4;
+        formPanel.add(new JLabel("Contact Number:"), fgbc);
+        fgbc.gridx = 0; fgbc.gridy = 5;
         regContactField = new JTextField(20);
-        formPanel.add(regContactField, gbc);
-        gbc.gridwidth = 1;
+        regContactField.setPreferredSize(new Dimension(250, 32));
+        regContactField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(regContactField, fgbc);
 
-        // Delivery address field
-        gbc.gridx = 0; gbc.gridy = 3;
-        formPanel.add(new JLabel("Delivery Address:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
+        // Delivery Address (spans both columns, taller)
+        fgbc.gridx = 0; fgbc.gridy = 6; fgbc.gridheight = 2;
+        formPanel.add(new JLabel("Delivery Address:"), fgbc);
+        fgbc.gridx = 0; fgbc.gridy = 8; fgbc.gridheight = 1;
         regAddressField = new JTextField(20);
-        formPanel.add(regAddressField, gbc);
-        gbc.gridwidth = 1;
+        regAddressField.setPreferredSize(new Dimension(500, 60));
+        regAddressField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(regAddressField, fgbc);
 
-        // Email field
-        gbc.gridx = 0; gbc.gridy = 4;
-        formPanel.add(new JLabel("Email:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
+        // Email
+        fgbc.gridx = 1; fgbc.gridy = 6; fgbc.gridheight = 1;
+        formPanel.add(new JLabel("Email:"), fgbc);
+        fgbc.gridx = 1; fgbc.gridy = 7;
         regEmailField = new JTextField(20);
-        formPanel.add(regEmailField, gbc);
-        gbc.gridwidth = 1;
+        regEmailField.setPreferredSize(new Dimension(250, 32));
+        regEmailField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(regEmailField, fgbc);
 
-        // Password field
-        gbc.gridx = 0; gbc.gridy = 5;
-        formPanel.add(new JLabel("Password:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
+        // Password
+        fgbc.gridx = 1; fgbc.gridy = 8; fgbc.gridheight = 1;
+        formPanel.add(new JLabel("Password:"), fgbc);
+        fgbc.gridx = 1; fgbc.gridy = 9;
         regPasswordField = new JPasswordField(20);
-        formPanel.add(regPasswordField, gbc);
-        gbc.gridwidth = 1;
+        regPasswordField.setPreferredSize(new Dimension(250, 32));
+        regPasswordField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(regPasswordField, fgbc);
 
-        // Confirm password field
-        gbc.gridx = 0; gbc.gridy = 6;
-        formPanel.add(new JLabel("Confirm Password:"), gbc);
-        gbc.gridx = 1; gbc.gridwidth = 2;
+        // Confirm Password
+        fgbc.gridx = 1; fgbc.gridy = 10;
+        formPanel.add(new JLabel("Confirm Password:"), fgbc);
+        fgbc.gridx = 1; fgbc.gridy = 11;
         regConfirmPasswordField = new JPasswordField(20);
-        formPanel.add(regConfirmPasswordField, gbc);
-        gbc.gridwidth = 1;
+        regConfirmPasswordField.setPreferredSize(new Dimension(250, 32));
+        regConfirmPasswordField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        formPanel.add(regConfirmPasswordField, fgbc);
 
         // Error label
-        gbc.gridx = 0; gbc.gridy = 7; gbc.gridwidth = 3;
         regErrorLabel = new JLabel("");
         regErrorLabel.setForeground(ERROR_RED);
         regErrorLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         regErrorLabel.setVisible(false);
-        formPanel.add(regErrorLabel, gbc);
+        fgbc.gridx = 0; fgbc.gridy = 12; fgbc.gridwidth = 2;
+        formPanel.add(regErrorLabel, fgbc);
 
         // Button panel
-        JPanel buttonPanel = new JPanel();
-        buttonPanel.setBackground(BACKGROUND);
-        buttonPanel.setLayout(new FlowLayout(FlowLayout.CENTER, 15, 10));
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 20));
+        buttonPanel.setBackground(Color.WHITE);
 
         JButton registerBtn = new JButton("Register");
         registerBtn.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        registerBtn.setBackground(PRIMARY_GREEN);
+        registerBtn.setForeground(Color.WHITE);
+        registerBtn.setFocusPainted(false);
+        registerBtn.setPreferredSize(new Dimension(150, 36));
         registerBtn.addActionListener(e -> registerCustomer());
 
         JButton backBtn = new JButton("Back to Login");
         backBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        backBtn.setForeground(PRIMARY_GREEN);
+        backBtn.setFocusPainted(false);
         backBtn.addActionListener(e -> showLoginScreen());
 
         buttonPanel.add(registerBtn);
         buttonPanel.add(backBtn);
 
-        // Compose panel
-        JPanel formBody = new JPanel(new BorderLayout(10, 10));
-        formBody.setBackground(BACKGROUND);
-        formBody.add(formPanel, BorderLayout.CENTER);
-        formBody.add(buttonPanel, BorderLayout.SOUTH);
+        // Scroll pane for form (in case window height is insufficient)
+        JScrollPane scrollPane = new JScrollPane(formPanel);
+        scrollPane.setBackground(Color.WHITE);
+        scrollPane.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
+        scrollPane.getViewport().setBackground(Color.WHITE);
 
-        panel.add(formBody, BorderLayout.CENTER);
+        // Assemble center container
+        centerContainer.add(titlePanel, BorderLayout.NORTH);
+        centerContainer.add(scrollPane, BorderLayout.CENTER);
+        centerContainer.add(buttonPanel, BorderLayout.SOUTH);
 
-        // Add to card panel
-        cardPanel.add(panel, SCREEN_REGISTER);
-        showScreen(SCREEN_REGISTER);
+        // Clear and add to card panel
+        cardPanel.removeAll();
+        cardPanel.add(centerContainer, SCREEN_REGISTER);
+        cardLayout.show(cardPanel, SCREEN_REGISTER);
+        frame.pack();
     }
 
     /**
@@ -529,41 +680,85 @@ public class K2639217_Main {
     }
 
     /**
-     * Shows the administrator home screen.
+     * Shows the administrator home screen with consistent FreshMart design.
+     * Includes branding, administrator identity, and navigation.
      */
     private void showHomeAdmin() {
         sessionManager.loginAsAdministrator(1); // TODO: Get actual user ID from session
-        JPanel homePanel = new JPanel(new BorderLayout(10, 10));
-        homePanel.setBackground(BACKGROUND);
+        JPanel homePanel = new JPanel(new BorderLayout(0, 0));
+        homePanel.setBackground(PRIMARY_GREEN);
+        homePanel.setMinimumSize(new Dimension(1366, 768));
+        homePanel.setPreferredSize(new Dimension(1366, 768));
+
+        // Top branding bar
+        JPanel topBar = new JPanel(new BorderLayout());
+        topBar.setBackground(PRIMARY_GREEN);
+        topBar.setPreferredSize(new Dimension(1366, 60));
+
+        JLabel adminTitle = new JLabel("FreshMart");
+        adminTitle.setFont(new Font("Segoe UI", Font.BOLD, 28));
+        adminTitle.setForeground(Color.WHITE);
+        adminTitle.setHorizontalAlignment(SwingConstants.LEFT);
+        adminTitle.setBorder(BorderFactory.createEmptyBorder(15, 30, 15, 30));
+
+        JLabel adminSubtitle = new JLabel("Grocery Delivery System");
+        adminSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        adminSubtitle.setForeground(new Color(200, 230, 200));
+        adminSubtitle.setHorizontalAlignment(SwingConstants.LEFT);
+
+        topBar.add(adminTitle, BorderLayout.WEST);
+        topBar.add(adminSubtitle, BorderLayout.EAST);
+
+        // Center content panel
+        JPanel centerPanel = new JPanel(new BorderLayout());
+        centerPanel.setBackground(LIGHT_GREEN);
+        centerPanel.setBorder(BorderFactory.createEmptyBorder(40, 40, 40, 40));
 
         JLabel welcome = new JLabel("Welcome, Administrator");
-        welcome.setFont(new Font("Segoe UI", Font.BOLD, 28));
+        welcome.setFont(new Font("Segoe UI", Font.BOLD, 32));
         welcome.setForeground(MAIN_TEXT);
-        welcome.setBorder(BorderFactory.createEmptyBorder(40, 40, 20, 40));
+        welcome.setHorizontalAlignment(SwingConstants.CENTER);
+        welcome.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
 
-        JPanel buttonPanel = new JPanel();
-        buttonPanel.setBackground(BACKGROUND);
-        buttonPanel.setLayout(new FlowLayout(FlowLayout.CENTER, 20, 20));
+        // Buttons panel
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 30, 30));
+        buttonPanel.setBackground(LIGHT_GREEN);
 
         JButton changePasswordBtn = new JButton("Change Password");
         changePasswordBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        changePasswordBtn.setPreferredSize(new Dimension(150, 35));
+        changePasswordBtn.setBackground(PRIMARY_GREEN);
+        changePasswordBtn.setForeground(Color.WHITE);
+        changePasswordBtn.setFocusPainted(false);
+        changePasswordBtn.setPreferredSize(new Dimension(180, 38));
         changePasswordBtn.addActionListener(e -> showChangePasswordScreen());
 
         JButton logoutBtn = new JButton("Logout");
         logoutBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        logoutBtn.setPreferredSize(new Dimension(150, 35));
+        logoutBtn.setBackground(DARK_GREEN);
+        logoutBtn.setForeground(Color.WHITE);
+        logoutBtn.setFocusPainted(false);
+        logoutBtn.setPreferredSize(new Dimension(180, 38));
         logoutBtn.addActionListener(e -> logout());
 
         buttonPanel.add(changePasswordBtn);
         buttonPanel.add(logoutBtn);
 
-        JPanel centerPanel = new JPanel(new BorderLayout(10, 10));
-        centerPanel.setBackground(BACKGROUND);
         centerPanel.add(welcome, BorderLayout.NORTH);
         centerPanel.add(buttonPanel, BorderLayout.SOUTH);
 
+        // Bottom bar
+        JPanel bottomBar = new JPanel(new BorderLayout());
+        bottomBar.setBackground(PRIMARY_GREEN);
+        bottomBar.setPreferredSize(new Dimension(1366, 30));
+        JLabel version = new JLabel("FreshMart v1.0.0");
+        version.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        version.setForeground(Color.WHITE);
+        version.setHorizontalAlignment(SwingConstants.CENTER);
+        bottomBar.add(version, BorderLayout.WEST);
+
+        homePanel.add(topBar, BorderLayout.NORTH);
         homePanel.add(centerPanel, BorderLayout.CENTER);
+        homePanel.add(bottomBar, BorderLayout.SOUTH);
 
         cardPanel.removeAll();
         cardPanel.add(homePanel, SCREEN_HOME_ADMIN);
@@ -572,49 +767,105 @@ public class K2639217_Main {
     }
 
     /**
-     * Shows the customer home screen.
-     *
-     * @param customer The logged-in customer
+     * Shows the customer home screen with consistent FreshMart design.
+     * Includes welcome information, My Profile, Change Password, and Logout.
      */
     private void showHomeCustomer(K2639217_Customer customer) {
         sessionManager.loginAsCustomer(customer.getId());
-        JPanel homePanel = new JPanel(new BorderLayout(10, 10));
-        homePanel.setBackground(BACKGROUND);
+        JPanel homePanel = new JPanel(new BorderLayout(0, 0));
+        homePanel.setBackground(PRIMARY_GREEN);
+        homePanel.setMinimumSize(new Dimension(1366, 768));
+        homePanel.setPreferredSize(new Dimension(1366, 768));
+
+        // Top branding bar
+        JPanel topBar = new JPanel(new BorderLayout());
+        topBar.setBackground(PRIMARY_GREEN);
+        topBar.setPreferredSize(new Dimension(1366, 60));
+
+        JLabel custTitle = new JLabel("FreshMart");
+        custTitle.setFont(new Font("Segoe UI", Font.BOLD, 28));
+        custTitle.setForeground(Color.WHITE);
+        custTitle.setHorizontalAlignment(SwingConstants.LEFT);
+        custTitle.setBorder(BorderFactory.createEmptyBorder(15, 30, 15, 30));
+
+        JLabel custSubtitle = new JLabel("Grocery Delivery System");
+        custSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        custSubtitle.setForeground(new Color(200, 230, 200));
+        custSubtitle.setHorizontalAlignment(SwingConstants.LEFT);
+
+        topBar.add(custTitle, BorderLayout.WEST);
+        topBar.add(custSubtitle, BorderLayout.EAST);
+
+        // Center content panel
+        JPanel centerPanel = new JPanel(new BorderLayout());
+        centerPanel.setBackground(LIGHT_GREEN);
+        centerPanel.setBorder(BorderFactory.createEmptyBorder(40, 40, 40, 40));
 
         JLabel welcome = new JLabel("Welcome, Customer");
-        welcome.setFont(new Font("Segoe UI", Font.BOLD, 28));
+        welcome.setFont(new Font("Segoe UI", Font.BOLD, 32));
         welcome.setForeground(MAIN_TEXT);
-        welcome.setBorder(BorderFactory.createEmptyBorder(40, 40, 20, 40));
+        welcome.setHorizontalAlignment(SwingConstants.CENTER);
+        welcome.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
 
-        JPanel buttonPanel = new JPanel();
-        buttonPanel.setBackground(BACKGROUND);
-        buttonPanel.setLayout(new FlowLayout(FlowLayout.CENTER, 20, 20));
+        // Customer info
+        JLabel customerInfo = new JLabel(
+            "<html>Customer ID: " + customer.getId() +
+            "<br>Email: " + (customer.getEmail() != null ? customer.getEmail() : "Not provided") +
+            "</html>");
+        customerInfo.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        customerInfo.setForeground(SECONDARY_TEXT);
+        customerInfo.setHorizontalAlignment(SwingConstants.CENTER);
+        customerInfo.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
+
+        // Buttons panel
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 30, 30));
+        buttonPanel.setBackground(LIGHT_GREEN);
 
         JButton profileBtn = new JButton("My Profile");
         profileBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        profileBtn.setPreferredSize(new Dimension(150, 35));
+        profileBtn.setBackground(PRIMARY_GREEN);
+        profileBtn.setForeground(Color.WHITE);
+        profileBtn.setFocusPainted(false);
+        profileBtn.setPreferredSize(new Dimension(180, 38));
         profileBtn.addActionListener(e -> showProfileScreen(customer));
 
         JButton changePasswordBtn = new JButton("Change Password");
         changePasswordBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        changePasswordBtn.setPreferredSize(new Dimension(150, 35));
+        changePasswordBtn.setBackground(PRIMARY_GREEN);
+        changePasswordBtn.setForeground(Color.WHITE);
+        changePasswordBtn.setFocusPainted(false);
+        changePasswordBtn.setPreferredSize(new Dimension(180, 38));
         changePasswordBtn.addActionListener(e -> showChangePasswordScreen());
 
         JButton logoutBtn = new JButton("Logout");
         logoutBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        logoutBtn.setPreferredSize(new Dimension(150, 35));
+        logoutBtn.setBackground(DARK_GREEN);
+        logoutBtn.setForeground(Color.WHITE);
+        logoutBtn.setFocusPainted(false);
+        logoutBtn.setPreferredSize(new Dimension(180, 38));
         logoutBtn.addActionListener(e -> logout());
 
         buttonPanel.add(profileBtn);
         buttonPanel.add(changePasswordBtn);
         buttonPanel.add(logoutBtn);
 
-        JPanel centerPanel = new JPanel(new BorderLayout(10, 10));
-        centerPanel.setBackground(BACKGROUND);
         centerPanel.add(welcome, BorderLayout.NORTH);
+        centerPanel.add(customerInfo, BorderLayout.CENTER);
         centerPanel.add(buttonPanel, BorderLayout.SOUTH);
 
+        // Bottom bar
+        JPanel bottomBar = new JPanel(new BorderLayout());
+        bottomBar.setBackground(PRIMARY_GREEN);
+        bottomBar.setPreferredSize(new Dimension(1366, 30));
+        JLabel version = new JLabel("FreshMart v1.0.0");
+        version.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        version.setForeground(Color.WHITE);
+        version.setHorizontalAlignment(SwingConstants.CENTER);
+        bottomBar.add(version, BorderLayout.WEST);
+
+        homePanel.add(topBar, BorderLayout.NORTH);
         homePanel.add(centerPanel, BorderLayout.CENTER);
+        homePanel.add(bottomBar, BorderLayout.SOUTH);
 
         cardPanel.removeAll();
         cardPanel.add(homePanel, SCREEN_HOME_CUSTOMER);
@@ -689,49 +940,92 @@ public class K2639217_Main {
      *
      * @param frame The main frame
      */
+/**
+     * Shows the guest home screen with consistent FreshMart design.
+     * Guest access information, Create Account, and Return to Login.
+     */
     private void showHomeGuest(JFrame frame) {
-        JPanel guestPanel = new JPanel(new BorderLayout(10, 10));
-        guestPanel.setBackground(BACKGROUND);
+        JPanel guestPanel = new JPanel(new BorderLayout(0, 0));
+        guestPanel.setBackground(PRIMARY_GREEN);
+        guestPanel.setMinimumSize(new Dimension(1366, 768));
+        guestPanel.setPreferredSize(new Dimension(1366, 768));
 
-        JPanel guestInfo = new JPanel();
-        guestInfo.setBackground(BACKGROUND);
-        guestInfo.setBorder(BorderFactory.createEmptyBorder(40, 40, 20, 40));
+        // Top branding bar
+        JPanel topBar = new JPanel(new BorderLayout());
+        topBar.setBackground(PRIMARY_GREEN);
+        topBar.setPreferredSize(new Dimension(1366, 60));
+
+        JLabel guestTitle = new JLabel("FreshMart");
+        guestTitle.setFont(new Font("Segoe UI", Font.BOLD, 28));
+        guestTitle.setForeground(Color.WHITE);
+        guestTitle.setHorizontalAlignment(SwingConstants.LEFT);
+        guestTitle.setBorder(BorderFactory.createEmptyBorder(15, 30, 15, 30));
+
+        JLabel guestSubtitle = new JLabel("Grocery Delivery System");
+        guestSubtitle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        guestSubtitle.setForeground(new Color(200, 230, 200));
+        guestSubtitle.setHorizontalAlignment(SwingConstants.LEFT);
+
+        topBar.add(guestTitle, BorderLayout.WEST);
+        topBar.add(guestSubtitle, BorderLayout.EAST);
+
+        // Center content panel
+        JPanel centerPanel = new JPanel(new BorderLayout());
+        centerPanel.setBackground(LIGHT_GREEN);
+        centerPanel.setBorder(BorderFactory.createEmptyBorder(60, 40, 40, 40));
 
         JLabel guestLabel = new JLabel("Guest Access");
-        guestLabel.setFont(new Font("Segoe UI", Font.BOLD, 28));
+        guestLabel.setFont(new Font("Segoe UI", Font.BOLD, 32));
         guestLabel.setForeground(MAIN_TEXT);
-        guestLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        guestInfo.add(guestLabel);
+        guestLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        guestLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
 
         JLabel guestDesc = new JLabel("You can browse products and place orders as a guest.");
         guestDesc.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        guestDesc.setForeground(MAIN_TEXT);
-        guestDesc.setAlignmentX(Component.CENTER_ALIGNMENT);
-        guestInfo.add(guestDesc);
+        guestDesc.setForeground(SECONDARY_TEXT);
+        guestDesc.setHorizontalAlignment(SwingConstants.CENTER);
+        guestDesc.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
 
-        JPanel buttonPanel = new JPanel();
-        buttonPanel.setBackground(BACKGROUND);
-        buttonPanel.setLayout(new FlowLayout(FlowLayout.CENTER, 20, 20));
+        // Buttons panel
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 30, 30));
+        buttonPanel.setBackground(LIGHT_GREEN);
 
         JButton createAccBtn = new JButton("Create Account");
         createAccBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        createAccBtn.setPreferredSize(new Dimension(150, 35));
+        createAccBtn.setBackground(PRIMARY_GREEN);
+        createAccBtn.setForeground(Color.WHITE);
+        createAccBtn.setFocusPainted(false);
+        createAccBtn.setPreferredSize(new Dimension(180, 38));
         createAccBtn.addActionListener(e -> showRegisterScreen());
 
         JButton loginBtn = new JButton("Return to Login");
         loginBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        loginBtn.setPreferredSize(new Dimension(150, 35));
+        loginBtn.setBackground(DARK_GREEN);
+        loginBtn.setForeground(Color.WHITE);
+        loginBtn.setFocusPainted(false);
+        loginBtn.setPreferredSize(new Dimension(180, 38));
         loginBtn.addActionListener(e -> showLoginScreen());
 
         buttonPanel.add(createAccBtn);
         buttonPanel.add(loginBtn);
 
-        JPanel centerPanel = new JPanel(new BorderLayout(10, 10));
-        centerPanel.setBackground(BACKGROUND);
-        centerPanel.add(guestInfo, BorderLayout.NORTH);
+        centerPanel.add(guestLabel, BorderLayout.NORTH);
+        centerPanel.add(guestDesc, BorderLayout.CENTER);
         centerPanel.add(buttonPanel, BorderLayout.SOUTH);
 
+        // Bottom bar
+        JPanel bottomBar = new JPanel(new BorderLayout());
+        bottomBar.setBackground(PRIMARY_GREEN);
+        bottomBar.setPreferredSize(new Dimension(1366, 30));
+        JLabel version = new JLabel("FreshMart v1.0.0");
+        version.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        version.setForeground(Color.WHITE);
+        version.setHorizontalAlignment(SwingConstants.CENTER);
+        bottomBar.add(version, BorderLayout.WEST);
+
+        guestPanel.add(topBar, BorderLayout.NORTH);
         guestPanel.add(centerPanel, BorderLayout.CENTER);
+        guestPanel.add(bottomBar, BorderLayout.SOUTH);
 
         cardPanel.removeAll();
         cardPanel.add(guestPanel, SCREEN_HOME_GUEST);
@@ -740,97 +1034,160 @@ public class K2639217_Main {
     }
 
     /**
-     * Shows the customer profile screen.
-     *
-     * @param customer The logged-in customer
+     * Shows the customer profile screen with consistent FreshMart design.
+     * Displays profile information with read-only fields and Update Profile button.
+     * Verifies profile update requires current password verification.
      */
     private void showProfileScreen(K2639217_Customer customer) {
-        JPanel panel = new JPanel(new BorderLayout(10, 10));
-        panel.setBackground(BACKGROUND);
+        // Profile centered card
+        JPanel card = new JPanel(new BorderLayout());
+        card.setBackground(PRIMARY_GREEN);
+        card.setMinimumSize(new Dimension(1000, 500));
+        card.setPreferredSize(new Dimension(1000, 550));
+        card.setMaximumSize(new Dimension(1200, 600));
 
-        JLabel title = new JLabel("My Profile");
-        title.setFont(new Font("Segoe UI", Font.BOLD, 32));
-        title.setForeground(PRIMARY_GREEN);
-        title.setBorder(BorderFactory.createEmptyBorder(20, 20, 10, 20));
-        panel.add(title, BorderLayout.NORTH);
+        // Top bar
+        JPanel topBar = new JPanel(new BorderLayout());
+        topBar.setBackground(PRIMARY_GREEN);
+        topBar.setPreferredSize(new Dimension(1000, 50));
 
+        JLabel profileTitle = new JLabel("My Profile");
+        profileTitle.setFont(new Font("Segoe UI", Font.BOLD, 28));
+        profileTitle.setForeground(Color.WHITE);
+        profileTitle.setHorizontalAlignment(SwingConstants.CENTER);
+        profileTitle.setBorder(BorderFactory.createEmptyBorder(12, 0, 12, 0));
+
+        topBar.add(profileTitle, BorderLayout.CENTER);
+
+        // Content panel
+        JPanel contentPanel = new JPanel(new BorderLayout());
+        contentPanel.setBackground(LIGHT_GREEN);
+        contentPanel.setBorder(BorderFactory.createEmptyBorder(40, 40, 40, 40));
+
+        // Display panel with two-column layout
         JPanel displayPanel = new JPanel(new GridBagLayout());
-        displayPanel.setBackground(BACKGROUND);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
+        displayPanel.setBackground(LIGHT_GREEN);
+        GridBagConstraints dgbc = new GridBagConstraints();
+        dgbc.insets = new Insets(8, 12, 8, 12);
+        dgbc.fill = GridBagConstraints.HORIZONTAL;
 
         // NIC
-        gbc.gridx = 0; gbc.gridy = 0;
-        displayPanel.add(new JLabel("NIC:"), gbc);
-        gbc.gridx = 1;
+        dgbc.gridx = 0; dgbc.gridy = 0;
+        displayPanel.add(new JLabel("NIC:"), dgbc);
+        dgbc.gridx = 1;
         JTextField nicDisplay = new JTextField(20);
         nicDisplay.setEditable(false);
-        displayPanel.add(nicDisplay, gbc);
+        nicDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        nicDisplay.setBackground(Color.WHITE);
+        nicDisplay.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        displayPanel.add(nicDisplay, dgbc);
 
         // Full Name
-        gbc.gridx = 0; gbc.gridy = 1;
-        displayPanel.add(new JLabel("Full Name:"), gbc);
-        gbc.gridx = 1;
+        dgbc.gridx = 0; dgbc.gridy = 1;
+        displayPanel.add(new JLabel("Full Name:"), dgbc);
+        dgbc.gridx = 1;
         JTextField fullNameDisplay = new JTextField(20);
         fullNameDisplay.setEditable(false);
-        displayPanel.add(fullNameDisplay, gbc);
+        fullNameDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        fullNameDisplay.setBackground(Color.WHITE);
+        fullNameDisplay.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        displayPanel.add(fullNameDisplay, dgbc);
 
         // Contact Number
-        gbc.gridx = 0; gbc.gridy = 2;
-        displayPanel.add(new JLabel("Contact:"), gbc);
-        gbc.gridx = 1;
+        dgbc.gridx = 0; dgbc.gridy = 2;
+        displayPanel.add(new JLabel("Contact:"), dgbc);
+        dgbc.gridx = 1;
         JTextField contactDisplay = new JTextField(20);
         contactDisplay.setEditable(false);
-        displayPanel.add(contactDisplay, gbc);
+        contactDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        contactDisplay.setBackground(Color.WHITE);
+        contactDisplay.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        displayPanel.add(contactDisplay, dgbc);
 
         // Delivery Address
-        gbc.gridx = 0; gbc.gridy = 3;
-        displayPanel.add(new JLabel("Address:"), gbc);
-        gbc.gridx = 1;
+        dgbc.gridx = 0; dgbc.gridy = 3;
+        displayPanel.add(new JLabel("Address:"), dgbc);
+        dgbc.gridx = 1;
         JTextField addressDisplay = new JTextField(20);
         addressDisplay.setEditable(false);
-        displayPanel.add(addressDisplay, gbc);
+        addressDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        addressDisplay.setBackground(Color.WHITE);
+        addressDisplay.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        displayPanel.add(addressDisplay, dgbc);
 
         // Email
-        gbc.gridx = 0; gbc.gridy = 4;
-        displayPanel.add(new JLabel("Email:"), gbc);
-        gbc.gridx = 1;
+        dgbc.gridx = 0; dgbc.gridy = 4;
+        displayPanel.add(new JLabel("Email:"), dgbc);
+        dgbc.gridx = 1;
         JTextField emailDisplay = new JTextField(20);
         emailDisplay.setEditable(false);
-        displayPanel.add(emailDisplay, gbc);
+        emailDisplay.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        emailDisplay.setBackground(Color.WHITE);
+        emailDisplay.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        displayPanel.add(emailDisplay, dgbc);
 
-        // Error label and Update button
-        gbc.gridx = 0; gbc.gridy = 5; gbc.gridwidth = 2;
+        // Error label
         profileErrorLabel = new JLabel("");
         profileErrorLabel.setForeground(ERROR_RED);
         profileErrorLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         profileErrorLabel.setVisible(false);
-        displayPanel.add(profileErrorLabel, gbc);
+        dgbc.gridx = 0; dgbc.gridy = 5; dgbc.gridwidth = 2;
+        displayPanel.add(profileErrorLabel, dgbc);
 
         // Update Profile button
         JButton updateBtn = new JButton("Update Profile");
         updateBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
-        updateBtn.setPreferredSize(new Dimension(150, 30));
+        updateBtn.setBackground(PRIMARY_GREEN);
+        updateBtn.setForeground(Color.WHITE);
+        updateBtn.setFocusPainted(false);
+        updateBtn.setPreferredSize(new Dimension(200, 38));
         updateBtn.addActionListener(e -> updateProfile(currentCustomer));
 
         // Button pane
-        JPanel buttonPane = new JPanel();
-        buttonPane.setBackground(BACKGROUND);
-        buttonPane.setLayout(new FlowLayout(FlowLayout.CENTER, 15, 10));
+        JPanel buttonPane = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 20));
+        buttonPane.setBackground(LIGHT_GREEN);
 
         JButton backBtn = new JButton("Back to Home");
         backBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        backBtn.setBackground(PRIMARY_GREEN);
+        backBtn.setForeground(Color.WHITE);
+        backBtn.setFocusPainted(false);
         backBtn.addActionListener(e -> showHomeCustomer(currentCustomer));
-        buttonPane.add(backBtn);
 
         JButton logoutBtn = new JButton("Logout");
         logoutBtn.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        logoutBtn.setBackground(DARK_GREEN);
+        logoutBtn.setForeground(Color.WHITE);
+        logoutBtn.setFocusPainted(false);
         logoutBtn.addActionListener(e -> logout());
+
+        buttonPane.add(backBtn);
         buttonPane.add(logoutBtn);
 
-        panel.add(displayPanel, BorderLayout.CENTER);
-        panel.add(buttonPane, BorderLayout.SOUTH);
+        // Assemble content
+        contentPanel.add(displayPanel, BorderLayout.CENTER);
+        contentPanel.add(updateBtn, BorderLayout.PAGE_END); // below the form, left-aligned
+        contentPanel.add(buttonPane, BorderLayout.SOUTH);
+
+        // Assemble card
+        card.add(topBar, BorderLayout.NORTH);
+        card.add(contentPanel, BorderLayout.CENTER);
+
+        // Clear and add to card panel
+        cardPanel.removeAll();
+        cardPanel.add(card, "profile");
+        cardLayout.show(cardPanel, "profile");
+        frame.pack();
 
         // Initialize displays with customer data
         if (customer != null) {
@@ -843,11 +1200,6 @@ public class K2639217_Main {
 
         // Store current customer for later use
         currentCustomer = customer;
-
-        // Add to card panel
-        cardPanel.add(panel, "profile");
-        cardLayout.show(cardPanel, "profile");
-        frame.pack();
     }
 
     // Field to track current customer
