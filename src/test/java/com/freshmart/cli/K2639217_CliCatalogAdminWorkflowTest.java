@@ -327,7 +327,7 @@ class K2639217_CliCatalogAdminWorkflowTest {
     }
 
     @Test
-    @DisplayName("Category Management: view all, view details, rule validation and cancellation")
+    @DisplayName("Category Management (Read-Only): view all, view details, rejects editing, preserves Table 1 rates")
     void testCategoryManagementCliWorkflows() {
         K2639217_SessionManager session = adminSession();
         StubCategoryService catSvc = new StubCategoryService(session);
@@ -336,12 +336,12 @@ class K2639217_CliCatalogAdminWorkflowTest {
 
         // 1 -> View All
         // 2 -> View Details (1 = VEG)
-        // 3 -> Update Rules (1 = VEG): invalid negative minOrder -10 -> 2100.00, fee '', discount 105.00 -> 6.00, tax '', desc '', cancel 'n'
+        // 3 -> Invalid option (read-only menu [0-2])
         // 0 -> Back
         String script = String.join("\n",
                 "1",
                 "2", "1",
-                "3", "1", "-10", "2100.00", "", "105.00", "6.00", "", "", "n",
+                "3",
                 "0") + "\n";
 
         K2639217_CliCategoryHandler handler = new K2639217_CliCategoryHandler(
@@ -351,11 +351,16 @@ class K2639217_CliCatalogAdminWorkflowTest {
 
         String text = out.toString(StandardCharsets.UTF_8);
         assertTrue(text.contains("Vegetables"));
+        assertTrue(text.contains("Fruits"));
+        assertTrue(text.contains("Dairy"));
         assertTrue(text.contains("Household Essentials"));
-        assertTrue(text.contains("Value cannot be negative."));
-        assertTrue(text.contains("Percentage cannot exceed 100.00%."));
-        assertTrue(text.contains("Category update cancelled."));
+        assertTrue(text.contains("Category rates are fixed per FreshMart policy and cannot be modified."));
+        assertFalse(text.contains("[3] Update Category Rules"));
+        assertTrue(text.contains("Select an option [0-2]:"));
         assertEquals(new BigDecimal("2000.00"), catSvc.listCategories().get(0).getMinimumOrderValue());
+        assertEquals(new BigDecimal("300.00"), catSvc.listCategories().get(0).getDeliveryFee());
+        assertEquals(new BigDecimal("5.00"), catSvc.listCategories().get(0).getDiscountPercentage());
+        assertEquals(new BigDecimal("5.00"), catSvc.listCategories().get(0).getTaxPercentage());
     }
 
     @Test
@@ -363,13 +368,14 @@ class K2639217_CliCatalogAdminWorkflowTest {
     void testInventoryAndCsvCliWorkflows(@TempDir Path tempDir) throws Exception {
         K2639217_SessionManager session = adminSession();
         StubProductService prodSvc = new StubProductService(session);
+        StubCategoryService catSvc = new StubCategoryService(session);
         StubInventoryService invSvc = new StubInventoryService(prodSvc.getStore(), session);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         PrintStream ps = new PrintStream(out, true, StandardCharsets.UTF_8);
 
         Path csvFile = tempDir.resolve("movements.csv");
         String script = String.join("\n",
-                "1",
+                "1", "1",
                 "2", "VEG-0001", "2147483647", "Overflow test", "y",
                 "2", "VEG-0001", "5", "Restock", "y",
                 "3", "VEG-0001", "100", "Too much", "y",
@@ -384,7 +390,7 @@ class K2639217_CliCatalogAdminWorkflowTest {
 
         K2639217_CliInventoryHandler handler = new K2639217_CliInventoryHandler(
                 new K2639217_CliInput(new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8)), ps, false),
-                new K2639217_CliFormatter(ps, false), ps, invSvc, prodSvc, session);
+                new K2639217_CliFormatter(ps, false), ps, invSvc, prodSvc, catSvc, session);
         handler.runMenu();
 
         String text = out.toString(StandardCharsets.UTF_8);
@@ -406,6 +412,60 @@ class K2639217_CliCatalogAdminWorkflowTest {
     }
 
     @Test
+    @DisplayName("Inventory by Category: all categories, 4 category filters, empty category, invalid choice, back, pagination")
+    void testInventoryByCategoryFilteringAndPagination() {
+        K2639217_SessionManager session = adminSession();
+        StubProductService prodSvc = new StubProductService(session);
+        // Add 22 Vegetables products to verify pagination (20 per page) and keep Dairy empty
+        for (int i = 10; i <= 31; i++) {
+            K2639217_Product extra = new K2639217_Product(
+                    (long) i, "VEG00" + i, "Vegetable Item " + i, K2639217_Category.VEGETABLES,
+                    new BigDecimal("120.00"), 25, "IN_STOCK", 10, "KG", "Batch", true);
+            prodSvc.getStore().put(extra.getProductCode(), extra);
+        }
+        K2639217_Product frt = new K2639217_Product(
+                41L, "FRT0041", "Fresh Mango", K2639217_Category.FRUITS,
+                new BigDecimal("350.00"), 12, "IN_STOCK", 5, "KG", "Fruits", true);
+        prodSvc.getStore().put(frt.getProductCode(), frt);
+        K2639217_Product hhe = new K2639217_Product(
+                40L, "HHE0040", "Dish Soap", K2639217_Category.HOUSEHOLD_ESSENTIALS,
+                new BigDecimal("450.00"), 15, "IN_STOCK", 5, "BOTTLE", "Household", true);
+        prodSvc.getStore().put(hhe.getProductCode(), hhe);
+
+        StubCategoryService catSvc = new StubCategoryService(session);
+        StubInventoryService invSvc = new StubInventoryService(prodSvc.getStore(), session);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream ps = new PrintStream(out, true, StandardCharsets.UTF_8);
+
+        String script = String.join("\n",
+                "1", "1", "0",          // All Categories -> Done Viewing
+                "1", "2", "1", "2", "0", // Vegetables -> Next Page -> Prev Page -> Done Viewing
+                "1", "3",                // Fruits
+                "1", "4",                // Dairy (empty)
+                "1", "5",                // Household Essentials
+                "1", "99", "0",          // Invalid choice -> Back
+                "0") + "\n";
+
+        K2639217_CliInventoryHandler handler = new K2639217_CliInventoryHandler(
+                new K2639217_CliInput(new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8)), ps, false),
+                new K2639217_CliFormatter(ps, false), ps, invSvc, prodSvc, catSvc, session);
+        handler.runMenu();
+
+        String text = out.toString(StandardCharsets.UTF_8);
+        assertTrue(text.contains("VIEW INVENTORY BY CATEGORY"));
+        assertTrue(text.contains("CURRENT INVENTORY STATUS - ALL CATEGORIES"));
+        assertTrue(text.contains("CURRENT INVENTORY STATUS - VEGETABLES (Page 1 of 2, Total: 23)"));
+        assertTrue(text.contains("CURRENT INVENTORY STATUS - VEGETABLES (Page 2 of 2, Total: 23)"));
+        assertTrue(text.contains("CURRENT INVENTORY STATUS - FRUITS"));
+        assertTrue(text.contains("No active inventory products found for the selected category."));
+        assertTrue(text.contains("Dish Soap"));
+        assertTrue(text.contains("Household Essentials"));
+        assertTrue(text.contains("| Code"));
+        assertTrue(text.contains("| Category"));
+        assertTrue(text.contains("Please enter a number between 0 and 5."));
+    }
+
+    @Test
     @DisplayName("RBAC rejects non-administrator access and handles back navigation and EOF safely")
     void testUnauthorizedAccessBackAndEof() {
         K2639217_SessionManager guestSession = new K2639217_SessionManager();
@@ -420,7 +480,7 @@ class K2639217_CliCatalogAdminWorkflowTest {
 
         new K2639217_CliProductHandler(eofInput, fmt, ps, prodSvc, catSvc, guestSession).runMenu();
         new K2639217_CliCategoryHandler(eofInput, fmt, ps, catSvc, guestSession).runMenu();
-        new K2639217_CliInventoryHandler(eofInput, fmt, ps, invSvc, prodSvc, guestSession).runMenu();
+        new K2639217_CliInventoryHandler(eofInput, fmt, ps, invSvc, prodSvc, catSvc, guestSession).runMenu();
 
         String text = out.toString(StandardCharsets.UTF_8);
         assertTrue(text.contains("Administrator authorization is required."));

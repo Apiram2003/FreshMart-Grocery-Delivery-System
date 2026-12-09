@@ -125,4 +125,16 @@ class K2639217_CliFoundationTest {
         assertTrue(printed.contains("(No records) No products."));
         assertTrue(printed.contains("| VEG-0001 | Carrots | LKR 250.50 |"));
     }
+
+    @Test
+    @DisplayName("Formatter truncate handles null, empty, short, exact, long, and small maxLen inputs")
+    void testFormatterTruncate() {
+        assertEquals("-", K2639217_CliFormatter.truncate(null, 10));
+        assertEquals("", K2639217_CliFormatter.truncate("", 10));
+        assertEquals("Tea", K2639217_CliFormatter.truncate("Tea", 10));
+        assertEquals("Fresh", K2639217_CliFormatter.truncate("Fresh", 5));
+        assertEquals("Fresh O...", K2639217_CliFormatter.truncate("Fresh Organic Carrots", 10));
+        assertEquals("Fre", K2639217_CliFormatter.truncate("Fresh", 3));
+        assertEquals("", K2639217_CliFormatter.truncate("Fresh", 0));
+    }
 }

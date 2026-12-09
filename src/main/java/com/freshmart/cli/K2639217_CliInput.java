@@ -1,6 +1,7 @@
 package com.freshmart.cli;
 
 import java.io.BufferedReader;
+import java.io.Console;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -35,6 +36,7 @@ public class K2639217_CliInput {
 
     private final BufferedReader reader;
     private final PrintStream out;
+    private final boolean allowSystemConsole;
 
     public K2639217_CliInput(InputStream in, PrintStream out) {
         this(in, out, false);
@@ -45,6 +47,7 @@ public class K2639217_CliInput {
         Objects.requireNonNull(out, "PrintStream must not be null.");
         this.reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         this.out = out;
+        this.allowSystemConsole = allowSystemConsole;
     }
 
     public String readRawLine(String prompt) {
@@ -172,6 +175,17 @@ public class K2639217_CliInput {
     }
 
     public String readPassword(String prompt) {
+        if (allowSystemConsole) {
+            Console console = System.console();
+            if (console != null) {
+                char[] chars = console.readPassword("%s", prompt);
+                if (chars == null) {
+                    throw new EndOfInputException("Input stream ended unexpectedly.");
+                }
+                return new String(chars);
+            }
+            out.println("[WARNING] Terminal masking is unavailable; typed password characters will be visible.");
+        }
         return readRawLine(prompt);
     }
 

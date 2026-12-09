@@ -160,7 +160,7 @@ public class K2639217_CliAdminOrderHandler {
                 for (K2639217_Order o : result.getItems()) {
                     rows.add(new String[]{
                             o.getOrderCode(),
-                            truncate(o.getCustomerName(), 22),
+                            K2639217_CliFormatter.truncate(o.getCustomerName(), 22),
                             formatter.formatDate(o.getDeliveryDate()),
                             o.getDeliverySlotName() != null ? o.getDeliverySlotName() : "-",
                             formatter.formatOrderStatus(o.getStatus()),
@@ -374,10 +374,5 @@ public class K2639217_CliAdminOrderHandler {
         }
         int idx = input.readMenuChoice("Select payment status [0-" + statuses.length + "]: ", 0, statuses.length);
         return idx == 0 ? null : statuses[idx - 1];
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null) return "-";
-        return text.length() <= maxLen ? text : text.substring(0, maxLen - 3) + "...";
     }
 }

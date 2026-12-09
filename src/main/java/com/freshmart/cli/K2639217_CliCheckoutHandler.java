@@ -237,7 +237,7 @@ public class K2639217_CliCheckoutHandler {
         for (K2639217_CartItem item : review.getItems()) {
             itemRows.add(new String[]{
                     item.getProduct().getProductCode(),
-                    truncate(item.getProduct().getProductName(), 24),
+                    K2639217_CliFormatter.truncate(item.getProduct().getProductName(), 24),
                     item.getProduct().getCategory().getCategoryName(),
                     formatter.formatCurrency(item.getCurrentUnitPrice()),
                     String.valueOf(item.getQuantity()),
@@ -306,10 +306,5 @@ public class K2639217_CliCheckoutHandler {
                 return;
             }
         }
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null) return "-";
-        return text.length() <= maxLen ? text : text.substring(0, maxLen - 3) + "...";
     }
 }

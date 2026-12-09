@@ -146,7 +146,7 @@ public class K2639217_CliProductHandler {
                 K2639217_Product p = products.get(i);
                 rows.add(new String[]{
                         p.getProductCode(),
-                        truncate(p.getProductName(), 28),
+                        K2639217_CliFormatter.truncate(p.getProductName(), 28),
                         p.getCategory() != null ? p.getCategory().getCategoryName() : "-",
                         formatter.formatCurrency(p.getUnitPrice()),
                         String.valueOf(p.getStockQuantity()),
@@ -242,7 +242,7 @@ public class K2639217_CliProductHandler {
         }
         formatter.printSectionHeader("UPDATE PRODUCT (enter 'b' to cancel)");
         try {
-            String code = input.readRequiredText("Enter Product Code (e.g. VEG-0001): ", 3, 20).toUpperCase();
+            String code = input.readRequiredText("Enter Product Code (e.g. VEG0001): ", 3, 20).toUpperCase();
             K2639217_Product existing = productService.findByCode(code);
             if (existing == null) {
                 formatter.printError("Product not found: " + code);
@@ -273,7 +273,7 @@ public class K2639217_CliProductHandler {
                 newUnit = selectUnitOfMeasurement(existing.getUnitOfMeasure());
             }
             String descCurrent = existing.getDescription() != null ? existing.getDescription() : "";
-            String descRaw = input.readOptionalText("Description [" + truncate(descCurrent, 40) + "]: ", 500);
+            String descRaw = input.readOptionalText("Description [" + K2639217_CliFormatter.truncate(descCurrent, 40) + "]: ", 500);
             String newDesc = descRaw.isEmpty() ? descCurrent : descRaw;
 
             formatter.printSectionHeader("PROPOSED PRODUCT UPDATE");
@@ -505,15 +505,5 @@ public class K2639217_CliProductHandler {
                 formatter.printError("Please enter a valid whole number.");
             }
         }
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null) {
-            return "-";
-        }
-        if (text.length() <= maxLen) {
-            return text;
-        }
-        return text.substring(0, maxLen - 3) + "...";
     }
 }

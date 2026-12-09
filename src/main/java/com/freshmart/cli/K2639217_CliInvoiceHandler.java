@@ -128,7 +128,7 @@ public class K2639217_CliInvoiceHandler {
         for (K2639217_OrderItem item : inv.getItems()) {
             itemRows.add(new String[]{
                     item.getProductCode() != null ? item.getProductCode() : "#" + item.getProductId(),
-                    truncate(item.getProductName(), 24),
+                    K2639217_CliFormatter.truncate(item.getProductName(), 24),
                     safe(item.getCategoryName()),
                     formatter.formatCurrency(item.getUnitPrice()),
                     String.valueOf(item.getQuantity()),
@@ -211,10 +211,5 @@ public class K2639217_CliInvoiceHandler {
 
     private static String safe(String text) {
         return text == null || text.isBlank() ? "-" : text;
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null) return "-";
-        return text.length() <= maxLen ? text : text.substring(0, maxLen - 3) + "...";
     }
 }

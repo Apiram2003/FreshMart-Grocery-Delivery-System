@@ -102,7 +102,7 @@ public class K2639217_CliCatalogueHandler {
                             : effStatus + " (Unavailable)";
                     rows.add(new String[] {
                             p.getProductCode(),
-                            truncate(p.getProductName(), 28),
+                            K2639217_CliFormatter.truncate(p.getProductName(), 28),
                             p.getCategory() != null ? p.getCategory().getCategoryName() : "-",
                             formatter.formatCurrency(p.getUnitPrice()),
                             p.getUnitOfMeasure(),
@@ -184,7 +184,7 @@ public class K2639217_CliCatalogueHandler {
     private void viewProductDetailsAndAdd() {
         formatter.printSectionHeader("PRODUCT DETAILS (enter 'b' to back)");
         try {
-            String code = input.readRequiredText("Enter Product Code (e.g. VEG-0001): ", 3, 20).toUpperCase();
+            String code = input.readRequiredText("Enter Product Code (e.g. VEG0001): ", 3, 20).toUpperCase();
             K2639217_Product product = productService.findByCode(code);
             if (product == null || !product.isActive()) {
                 formatter.printError("Product not found or is no longer available: " + code);
@@ -349,12 +349,6 @@ public class K2639217_CliCatalogueHandler {
             return false;
         }
         return true;
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null)
-            return "-";
-        return text.length() <= maxLen ? text : text.substring(0, maxLen - 3) + "...";
     }
 
     private static final class FilterCriteria {

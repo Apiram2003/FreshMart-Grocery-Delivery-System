@@ -168,7 +168,7 @@ public class K2639217_CliDashboardHandler {
         for (K2639217_Product p : d.getInventoryAlerts()) {
             alertRows.add(new String[]{
                     p.getProductCode(),
-                    truncate(p.getProductName(), 24),
+                    K2639217_CliFormatter.truncate(p.getProductName(), 24),
                     p.getCategory() != null ? p.getCategory().getCategoryName() : "-",
                     String.valueOf(p.getStockQuantity()),
                     String.valueOf(p.getLowStockThreshold()),
@@ -185,7 +185,7 @@ public class K2639217_CliDashboardHandler {
         for (K2639217_Order o : d.getRecentOrders()) {
             orderRows.add(new String[]{
                     o.getOrderCode(),
-                    truncate(o.getCustomerName(), 20),
+                    K2639217_CliFormatter.truncate(o.getCustomerName(), 20),
                     formatter.formatDate(o.getOrderDate()),
                     formatter.formatCurrency(o.getFinalPayable()),
                     formatter.formatOrderStatus(o.getStatus()),
@@ -217,7 +217,7 @@ public class K2639217_CliDashboardHandler {
         for (K2639217_Order o : d.getDeliverySchedule()) {
             schedRows.add(new String[]{
                     o.getOrderCode(),
-                    truncate(o.getCustomerName(), 20),
+                    K2639217_CliFormatter.truncate(o.getCustomerName(), 20),
                     formatter.formatDate(o.getDeliveryDate()),
                     o.getDeliverySlotName() != null ? o.getDeliverySlotName() : "-",
                     formatter.formatOrderStatus(o.getStatus()),
@@ -307,7 +307,7 @@ public class K2639217_CliDashboardHandler {
                 tlRows.add(new String[]{
                         formatter.formatOrderStatus(h.getToStatus()),
                         formatter.formatDateTime(h.getCreatedAt()),
-                        h.getNotes() != null ? truncate(h.getNotes(), 30) : "-"
+                        h.getNotes() != null ? K2639217_CliFormatter.truncate(h.getNotes(), 30) : "-"
                 });
             }
             formatter.printTable(new String[]{"Status", "Timestamp", "Notes"}, tlRows, "No timeline entries.");
@@ -408,7 +408,7 @@ public class K2639217_CliDashboardHandler {
         for (K2639217_Product p : d.getFeaturedInStockProducts()) {
             prodRows.add(new String[]{
                     p.getProductCode(),
-                    truncate(p.getProductName(), 24),
+                    K2639217_CliFormatter.truncate(p.getProductName(), 24),
                     p.getCategory() != null ? p.getCategory().getCategoryName() : "-",
                     formatter.formatCurrency(p.getUnitPrice()),
                     p.getUnitOfMeasure(),
@@ -428,10 +428,5 @@ public class K2639217_CliDashboardHandler {
         int pct = (int) Math.round((count * 100.0) / total);
         int blocks = Math.max(1, Math.min(20, (int) Math.round((count * 20.0) / total)));
         return "#".repeat(blocks) + " (" + pct + "%)";
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null) return "-";
-        return text.length() <= maxLen ? text : text.substring(0, maxLen - 3) + "...";
     }
 }

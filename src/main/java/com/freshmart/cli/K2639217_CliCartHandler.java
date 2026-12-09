@@ -126,7 +126,7 @@ public class K2639217_CliCartHandler {
             for (K2639217_CartItem item : cart.getItems()) {
                 K2639217_Product p = item.getProduct();
                 String code = p != null ? p.getProductCode() : "-";
-                String name = p != null ? truncate(p.getProductName(), 24) : "-";
+                String name = p != null ? K2639217_CliFormatter.truncate(p.getProductName(), 24) : "-";
                 String cat = (p != null && p.getCategory() != null) ? p.getCategory().getCategoryName() : "-";
                 String avail = item.getAvailabilityWarning() != null && !item.getAvailabilityWarning().isBlank()
                         ? item.getAvailabilityWarning()
@@ -146,7 +146,7 @@ public class K2639217_CliCartHandler {
                         String.valueOf(item.getQuantity()),
                         formatter.formatCurrency(item.getCurrentUnitPrice()),
                         formatter.formatCurrency(item.getItemSubtotal()),
-                        truncate(avail, 28),
+                        K2639217_CliFormatter.truncate(avail, 28),
                         priceWarn.isEmpty() ? "-" : priceWarn
                 });
             }
@@ -368,11 +368,5 @@ public class K2639217_CliCartHandler {
             formatter.printError("Unable to verify checkout eligibility due to a database error.");
             return null;
         }
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null)
-            return "-";
-        return text.length() <= maxLen ? text : text.substring(0, maxLen - 3) + "...";
     }
 }

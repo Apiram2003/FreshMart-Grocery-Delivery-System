@@ -1,7 +1,9 @@
 package com.freshmart.cli;
 
+import com.freshmart.model.K2639217_Category;
 import com.freshmart.model.K2639217_Product;
 import com.freshmart.model.K2639217_StockMovement;
+import com.freshmart.service.K2639217_CategoryService;
 import com.freshmart.service.K2639217_InventoryService;
 import com.freshmart.service.K2639217_ProductService;
 import com.freshmart.session.K2639217_SessionManager;
@@ -36,6 +38,7 @@ public class K2639217_CliInventoryHandler {
     private final PrintStream out;
     private final K2639217_InventoryService inventoryService;
     private final K2639217_ProductService productService;
+    private final K2639217_CategoryService categoryService;
     private final K2639217_SessionManager sessionManager;
 
     public K2639217_CliInventoryHandler(K2639217_CliInput input,
@@ -43,12 +46,14 @@ public class K2639217_CliInventoryHandler {
                                         PrintStream out,
                                         K2639217_InventoryService inventoryService,
                                         K2639217_ProductService productService,
+                                        K2639217_CategoryService categoryService,
                                         K2639217_SessionManager sessionManager) {
         this.input = Objects.requireNonNull(input, "CliInput must not be null.");
         this.formatter = Objects.requireNonNull(formatter, "CliFormatter must not be null.");
         this.out = Objects.requireNonNull(out, "PrintStream must not be null.");
         this.inventoryService = Objects.requireNonNull(inventoryService, "InventoryService must not be null.");
         this.productService = Objects.requireNonNull(productService, "ProductService must not be null.");
+        this.categoryService = Objects.requireNonNull(categoryService, "CategoryService must not be null.");
         this.sessionManager = Objects.requireNonNull(sessionManager, "SessionManager must not be null.");
     }
 
@@ -116,29 +121,83 @@ public class K2639217_CliInventoryHandler {
     }
 
     private void viewInventory() {
+        if (!sessionManager.isAdministrator()) {
+            formatter.printError("Administrator authorization is required.");
+            return;
+        }
         try {
-            List<K2639217_Product> products = productService.listProducts(null, null, null, true);
-            if (products == null || products.isEmpty()) {
-                formatter.printEmpty("No active inventory products found.");
+            List<K2639217_Category> categories = categoryService.listCategories();
+            if (categories == null) {
+                categories = new ArrayList<>();
+            }
+            formatter.printSectionHeader("VIEW INVENTORY BY CATEGORY");
+            out.println("[1] All Categories");
+            for (int i = 0; i < categories.size(); i++) {
+                out.println("[" + (i + 2) + "] " + categories.get(i).getCategoryName());
+            }
+            out.println("[0] Back");
+            int maxOption = 1 + categories.size();
+            int choice = input.readMenuChoice("Select category [0-" + maxOption + "]: ", 0, maxOption);
+            if (choice == 0) {
                 return;
             }
-            List<String[]> rows = new ArrayList<>();
-            for (K2639217_Product p : products) {
-                rows.add(new String[]{
-                        p.getProductCode(),
-                        truncate(p.getProductName(), 28),
-                        String.valueOf(p.getStockQuantity()),
-                        String.valueOf(p.getLowStockThreshold()),
-                        autoStatusLabel(p),
-                        p.getManualStockStatusOverride() != null ? p.getManualStockStatusOverride() : "None",
-                        p.computeEffectiveStockStatus()
-                });
+            String categoryCode = choice == 1 ? null : categories.get(choice - 2).getCodePrefix();
+            String heading = choice == 1
+                    ? "CURRENT INVENTORY STATUS - ALL CATEGORIES"
+                    : "CURRENT INVENTORY STATUS - " + categories.get(choice - 2).getCategoryName().toUpperCase();
+
+            List<K2639217_Product> products = productService.listProducts(categoryCode, null, null, true);
+            if (products == null || products.isEmpty()) {
+                formatter.printEmpty("No active inventory products found for the selected category.");
+                return;
             }
-            formatter.printSectionHeader("CURRENT INVENTORY STATUS");
-            formatter.printTable(
-                    new String[]{"Code", "Product Name", "Qty", "Threshold", "Auto Status", "Override", "Effective"},
-                    rows,
-                    "No inventory records found.");
+            int total = products.size();
+            int totalPages = (int) Math.ceil((double) total / PAGE_SIZE);
+            int page = 1;
+            while (true) {
+                int from = (page - 1) * PAGE_SIZE;
+                int to = Math.min(from + PAGE_SIZE, total);
+                List<String[]> rows = new ArrayList<>();
+                for (int i = from; i < to; i++) {
+                    K2639217_Product p = products.get(i);
+                    String categoryName = p.getCategory() != null ? p.getCategory().getCategoryName() : "-";
+                    rows.add(new String[]{
+                            p.getProductCode(),
+                            K2639217_CliFormatter.truncate(p.getProductName(), 28),
+                            categoryName,
+                            String.valueOf(p.getStockQuantity()),
+                            String.valueOf(p.getLowStockThreshold()),
+                            autoStatusLabel(p),
+                            p.getManualStockStatusOverride() != null ? p.getManualStockStatusOverride() : "None",
+                            p.computeEffectiveStockStatus()
+                    });
+                }
+                formatter.printSectionHeader(heading + " (Page " + page + " of " + totalPages + ", Total: " + total + ")");
+                formatter.printTable(
+                        new String[]{"Code", "Product Name", "Category", "Qty", "Threshold", "Auto Status", "Override", "Effective"},
+                        rows,
+                        "No inventory records found.");
+                if (totalPages <= 1) {
+                    return;
+                }
+                out.println("[1] Next Page  [2] Previous Page  [0] Done Viewing");
+                int nav = input.readMenuChoice("Select an option [0-2]: ", 0, 2);
+                if (nav == 1) {
+                    if (page < totalPages) {
+                        page++;
+                    } else {
+                        formatter.printInfo("Already on the last page.");
+                    }
+                } else if (nav == 2) {
+                    if (page > 1) {
+                        page--;
+                    } else {
+                        formatter.printInfo("Already on the first page.");
+                    }
+                } else {
+                    return;
+                }
+            }
         } catch (SecurityException ex) {
             formatter.printError(ex.getMessage());
         } catch (SQLException ex) {
@@ -392,7 +451,7 @@ public class K2639217_CliInventoryHandler {
                             String.valueOf(m.getPreviousQuantity()),
                             changeStr,
                             String.valueOf(m.getNewQuantity()),
-                            truncate(m.getReason(), 24),
+                            K2639217_CliFormatter.truncate(m.getReason(), 24),
                             m.getOrderReference() != null ? m.getOrderReference() : "-",
                             m.getAdministrator() != null ? m.getAdministrator() : "-",
                             formatter.formatDateTime(m.getTimestamp())
@@ -591,7 +650,7 @@ public class K2639217_CliInventoryHandler {
     }
 
     private K2639217_Product selectProductByCode() throws SQLException {
-        String code = input.readRequiredText("Enter Product Code (e.g. VEG-0001, or 'b' to back): ", 3, 20).toUpperCase();
+        String code = input.readRequiredText("Enter Product Code (e.g. VEG0001, or 'b' to back): ", 3, 20).toUpperCase();
         K2639217_Product product = inventoryService.findProductByCode(code);
         if (product == null) {
             formatter.printError("Product not found: " + code);
@@ -622,15 +681,5 @@ public class K2639217_CliInventoryHandler {
             return "Out of Stock";
         }
         return p.getStockQuantity() <= p.getLowStockThreshold() ? "Low Stock" : "In Stock";
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null) {
-            return "-";
-        }
-        if (text.length() <= maxLen) {
-            return text;
-        }
-        return text.substring(0, maxLen - 3) + "...";
     }
 }

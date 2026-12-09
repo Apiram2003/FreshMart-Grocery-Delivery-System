@@ -106,7 +106,4 @@ public class K2639217_DatabaseConnection {
             throw e;
         }
     }
-
-    /** Flag to track if a connection was successfully created in this call. */
-    private boolean connectionCreated = false;
 }

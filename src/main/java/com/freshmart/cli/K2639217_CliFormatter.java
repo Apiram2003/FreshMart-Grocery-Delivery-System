@@ -154,6 +154,19 @@ public class K2639217_CliFormatter {
         return status == null ? "-" : status.getDisplayName();
     }
 
+    public static String truncate(String text, int maxLen) {
+        if (text == null) {
+            return "-";
+        }
+        if (text.length() <= maxLen) {
+            return text;
+        }
+        if (maxLen <= 3) {
+            return text.substring(0, Math.max(0, maxLen));
+        }
+        return text.substring(0, maxLen - 3) + "...";
+    }
+
     private String colorize(String ansi, String text) {
         return ansiEnabled ? ansi + text + ANSI_RESET : text;
     }

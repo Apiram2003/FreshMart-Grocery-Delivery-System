@@ -112,7 +112,7 @@ public class K2639217_CliApplication {
         this.categoryHandler = new K2639217_CliCategoryHandler(
                 input, formatter, out, categoryService, sessionManager);
         this.inventoryHandler = new K2639217_CliInventoryHandler(
-                input, formatter, out, inventoryService, productService, sessionManager);
+                input, formatter, out, inventoryService, productService, categoryService, sessionManager);
         this.catalogueHandler = new K2639217_CliCatalogueHandler(
                 input, formatter, out, productService, categoryService, cartService, sessionManager);
         this.cartHandler = new K2639217_CliCartHandler(
@@ -172,8 +172,8 @@ public class K2639217_CliApplication {
         this.categoryHandler = categoryService != null
                 ? new K2639217_CliCategoryHandler(input, formatter, out, categoryService, sessionManager)
                 : null;
-        this.inventoryHandler = inventoryService != null && productService != null
-                ? new K2639217_CliInventoryHandler(input, formatter, out, inventoryService, productService, sessionManager)
+        this.inventoryHandler = inventoryService != null && productService != null && categoryService != null
+                ? new K2639217_CliInventoryHandler(input, formatter, out, inventoryService, productService, categoryService, sessionManager)
                 : null;
         this.catalogueHandler = productService != null && categoryService != null && cartService != null
                 ? new K2639217_CliCatalogueHandler(input, formatter, out, productService, categoryService, cartService, sessionManager)
