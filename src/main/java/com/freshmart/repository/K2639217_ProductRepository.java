@@ -267,6 +267,27 @@ public class K2639217_ProductRepository {
     }
 
     /**
+     * Find all products (including inactive) with a caller-owned transaction connection.
+     * Used by inventory management to view all products.
+     *
+     * @param connection Active JDBC connection (caller-owned transaction)
+     * @return List of all products
+     * @throws SQLException if a database access error occurs
+     */
+    public java.util.List<K2639217_Product> findAllProducts(Connection connection) throws SQLException {
+        java.util.List<K2639217_Product> products = new java.util.ArrayList<>();
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_ALL)) {
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    K2639217_Product product = mapResultSet(rs);
+                    products.add(product);
+                }
+            }
+        }
+        return products;
+    }
+
+    /**
      * Find products by category code with a caller-owned transaction connection.
      * 
      * @param connection Active JDBC connection (caller-owned transaction)
