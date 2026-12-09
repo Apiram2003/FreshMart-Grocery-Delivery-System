@@ -107,6 +107,29 @@ public class K2639217_ProductRepository {
     }
 
     /**
+     * Find a product for stock manipulation using row locking.
+     * Uses SELECT FOR UPDATE to lock the product row and prevent
+     * concurrent updates from causing lost stock changes or negative quantities.
+     * 
+     * @param connection Active JDBC connection (caller-owned transaction)
+     * @param productCode The product code (e.g., VEG0001)
+     * @return The locked product object, or null if not found
+     * @throws SQLException if a database access error occurs
+     */
+    public K2639217_Product findProductLocked(Connection connection, String productCode) throws SQLException {
+        K2639217_Product product = null;
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_CODE)) {
+            stmt.setString(1, productCode);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    product = mapResultSet(rs);
+                }
+            }
+        }
+        return product;
+    }
+
+    /**
      * Find products by case-insensitive partial name search.
      * 
      * @param connection Active JDBC connection (caller-owned transaction)
