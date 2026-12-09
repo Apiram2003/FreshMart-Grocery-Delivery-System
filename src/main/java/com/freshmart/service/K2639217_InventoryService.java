@@ -273,6 +273,9 @@ public class K2639217_InventoryService {
                                                            LocalDateTime fromDate, LocalDateTime toDate) throws SQLException {
         Objects.requireNonNull(connection, "Database connection must not be null.");
         sessionManager.requireAdministrator();
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new IllegalArgumentException("Start date must not be after end date.");
+        }
 
         List<K2639217_StockMovement> movements = movementRepository.findMovements(
                 connection, productId > 0 ? productId : null, categoryCode, movementType);

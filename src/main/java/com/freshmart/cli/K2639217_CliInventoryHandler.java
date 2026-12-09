@@ -617,8 +617,17 @@ public class K2639217_CliInventoryHandler {
             productId = p.getProductId();
         }
         String movementType = selectOptionalMovementType();
-        LocalDate fromDate = readOptionalDate("Date From (YYYY-MM-DD, blank = all): ");
-        LocalDate toDate = readOptionalDate("Date To (YYYY-MM-DD, blank = all): ");
+        LocalDate fromDate;
+        LocalDate toDate;
+        while (true) {
+            fromDate = readOptionalDate("Date From (YYYY-MM-DD, blank = all): ");
+            toDate = readOptionalDate("Date To (YYYY-MM-DD, blank = all): ");
+            if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+                formatter.printError("Start date (" + fromDate + ") must not be after end date (" + toDate + "). Please re-enter.");
+                continue;
+            }
+            break;
+        }
 
         LocalDateTime fromTs = fromDate != null ? fromDate.atStartOfDay() : null;
         LocalDateTime toTs = toDate != null ? toDate.atTime(LocalTime.MAX) : null;
