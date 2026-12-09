@@ -1,148 +1,157 @@
 package com.freshmart.repository;
 
-import com.freshmart.model.K2639217_User;
+import com.freshmart.model.K2639217_Administrator;
+import com.freshmart.model.K2639217_Customer;
 import com.freshmart.model.K2639217_Role;
+import com.freshmart.model.K2639217_User;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.Statement;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.util.Objects;
 
 /**
- * Repository for user account operations.
- * All SQL queries use PreparedStatement with parameterized queries.
- * Does not commit or close caller-owned transaction connections.
+ * Repository for {@code users} table persistence.
+ * Maps ADMIN rows to {@link K2639217_Administrator} and CUSTOMER rows to {@link K2639217_Customer}.
+ * Uses caller-owned connections and never commits or closes them.
  */
 public class K2639217_UserRepository {
 
-    /** SQL to find user by username. */
-    private static final String FIND_BY_USERNAME = "SELECT id, username, email, password_hash, role FROM users WHERE username = ?";
+    private static final String SELECT_USER_COLUMNS =
+            "SELECT id, username, email, password_hash, role, create_ts, update_ts FROM users";
 
-    /** SQL to find user by ID. */
-    private static final String FIND_BY_ID = "SELECT id, username, email, password_hash, role FROM users WHERE id = ?";
+    private static final String FIND_BY_USERNAME =
+            SELECT_USER_COLUMNS + " WHERE username = ?";
 
-    /** SQL to check if email already exists. */
-    private static final String CHECK_EMAIL_EXISTS = "SELECT COUNT(*) FROM users WHERE email = ?";
+    private static final String FIND_BY_EMAIL =
+            SELECT_USER_COLUMNS + " WHERE LOWER(email) = LOWER(?)";
 
-    /** SQL to check if NIC already exists. */
-    private static final String CHECK_NIC_EXISTS = "SELECT COUNT(*) FROM customers WHERE nic = ?";
+    private static final String FIND_BY_ID =
+            SELECT_USER_COLUMNS + " WHERE id = ?";
 
-    /** SQL to update user email. */
-    private static final String UPDATE_USER_EMAIL = "UPDATE users SET email = ? WHERE id = ?";
+    private static final String CHECK_USERNAME_EXISTS =
+            "SELECT COUNT(*) FROM users WHERE username = ?";
 
-    /** SQL to insert a new user account. */
-    private static final String INSERT_USER = "INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)";
+    private static final String CHECK_EMAIL_EXISTS =
+            "SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(?)";
 
-    /** SQL to insert a new customer profile. */
-    private static final String INSERT_CUSTOMER = "INSERT INTO customers (user_id, nic, mobile, default_delivery_address) VALUES (?, ?, ?, ?)";
+    private static final String CHECK_NIC_EXISTS =
+            "SELECT COUNT(*) FROM customers WHERE UPPER(nic) = UPPER(?)";
 
-    /** SQL to retrieve customer profile by user ID. */
-    private static final String FIND_CUSTOMER_BY_USER_ID = "SELECT c.id, c.user_id, c.nic, c.mobile, c.default_delivery_address FROM customers c WHERE c.user_id = ?";
+    private static final String UPDATE_USER_EMAIL =
+            "UPDATE users SET email = ? WHERE id = ?";
 
-    /**
-     * Find an administrator by username.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param username Administrator username
-     * @return K2639217_User if found, null otherwise
-     * @throws SQLException if a database access error occurs
-     */
+    private static final String UPDATE_PASSWORD_HASH =
+            "UPDATE users SET password_hash = ? WHERE id = ?";
+
+    private static final String INSERT_USER =
+            "INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)";
+
+    private static final String INSERT_CUSTOMER =
+            "INSERT INTO customers (user_id, nic, full_name, contact_number, default_delivery_address) "
+            + "VALUES (?, ?, ?, ?, ?)";
+
+    private static final String FIND_CUSTOMER_BY_USER_ID =
+            "SELECT c.id, c.user_id, c.nic, c.full_name, c.contact_number, c.default_delivery_address, "
+            + "u.email, u.username, c.create_ts, c.update_ts "
+            + "FROM customers c INNER JOIN users u ON c.user_id = u.id WHERE c.user_id = ?";
+
+    private static void requireConnection(Connection connection) {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+    }
+
+    /** Finds a user (typically administrator) by exact username. */
     public K2639217_User findByUsername(Connection connection, String username) throws SQLException {
+        requireConnection(connection);
+        if (username == null || username.isBlank()) {
+            return null;
+        }
         try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_USERNAME)) {
-            stmt.setString(1, username);
+            stmt.setString(1, username.trim());
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    K2639217_User user = new K2639217_User();
-                    user.setId(rs.getLong("id"));
-                    user.setUsername(rs.getString("username"));
-                    user.setEmail(rs.getString("email"));
-                    // password_hash not stored in User object - used only for authentication
-                    String roleStr = rs.getString("role");
-                    user.setRole(K2639217_Role.valueOf(roleStr));
-                    user.setActive(true); // loaded from DB; authenticity checked by auth service
-                    return user;
+                    return mapUser(rs);
                 }
             }
         }
         return null;
     }
 
-    /**
-     * Find a user by ID.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param userId User ID
-     * @return K2639217_User if found, null otherwise
-     * @throws SQLException if a database access error occurs
-     */
+    /** Finds a user (typically customer) by email address (case-insensitive). */
+    public K2639217_User findByEmail(Connection connection, String email) throws SQLException {
+        requireConnection(connection);
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_EMAIL)) {
+            stmt.setString(1, email.trim());
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    return mapUser(rs);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Finds a user by internal numeric ID. */
     public K2639217_User findById(Connection connection, long userId) throws SQLException {
+        requireConnection(connection);
         try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_ID)) {
             stmt.setLong(1, userId);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    K2639217_User user = new K2639217_User();
-                    user.setId(rs.getLong("id"));
-                    user.setUsername(rs.getString("username"));
-                    user.setEmail(rs.getString("email"));
-                    String roleStr = rs.getString("role");
-                    user.setRole(K2639217_Role.valueOf(roleStr));
-                    user.setActive(true);
-                    return user;
+                    return mapUser(rs);
                 }
             }
         }
         return null;
     }
 
-    /**
-     * Check if an email address is already registered.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param email Email to check
-     * @return true if email already exists, false otherwise
-     * @throws SQLException if a database access error occurs
-     */
+    public boolean isUsernameExists(Connection connection, String username) throws SQLException {
+        requireConnection(connection);
+        if (username == null || username.isBlank()) {
+            return false;
+        }
+        try (PreparedStatement stmt = connection.prepareStatement(CHECK_USERNAME_EXISTS)) {
+            stmt.setString(1, username.trim());
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
     public boolean isEmailExists(Connection connection, String email) throws SQLException {
+        requireConnection(connection);
+        if (email == null || email.isBlank()) {
+            return false;
+        }
         try (PreparedStatement stmt = connection.prepareStatement(CHECK_EMAIL_EXISTS)) {
-            stmt.setString(1, email);
+            stmt.setString(1, email.trim());
             try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1) > 0;
-                }
+                return rs.next() && rs.getInt(1) > 0;
             }
         }
-        return false;
     }
 
-    /**
-     * Check if a NIC is already registered.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param nic NIC to check
-     * @return true if NIC already exists, false otherwise
-     * @throws SQLException if a database access error occurs
-     */
     public boolean isNicExists(Connection connection, String nic) throws SQLException {
+        requireConnection(connection);
+        if (nic == null || nic.isBlank()) {
+            return false;
+        }
         try (PreparedStatement stmt = connection.prepareStatement(CHECK_NIC_EXISTS)) {
-            stmt.setString(1, nic);
+            stmt.setString(1, nic.trim());
             try (ResultSet rs = stmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1) > 0;
-                }
+                return rs.next() && rs.getInt(1) > 0;
             }
         }
-        return false;
     }
 
-    /**
-     * Update user email in the users table.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param userId User ID
-     * @param newEmail New email address
-     * @throws SQLException if a database access error occurs
-     */
     public void updateEmail(Connection connection, long userId, String newEmail) throws SQLException {
+        requireConnection(connection);
         try (PreparedStatement stmt = connection.prepareStatement(UPDATE_USER_EMAIL)) {
             stmt.setString(1, newEmail);
             stmt.setLong(2, userId);
@@ -150,65 +159,106 @@ public class K2639217_UserRepository {
         }
     }
 
-    /**
-     * Create a new user account and customer profile in one transaction.
-     * If either insert fails, the transaction should be rolled back by the caller.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param user User object with registration data (password is plain text, will be hashed by service)
-     * @param customer Customer profile data
-     * @throws SQLException if a database access error occurs
-     */
-    public void createUserAndCustomer(Connection connection, com.freshmart.model.K2639217_Customer customer) throws SQLException {
-        // First, insert the user account
-        try (PreparedStatement userStmt = connection.prepareStatement(INSERT_USER, Statement.RETURN_GENERATED_KEYS)) {
-            userStmt.setString(1, customer.getUsername());
-            userStmt.setString(2, customer.getEmail());
-            // Password is hashed by the AuthService before calling this method
-            userStmt.setString(3, customer.getPasswordHash());
-            userStmt.setString(4, customer.getRole().getDbValue());
-            userStmt.executeUpdate();
-
-            // Get the generated user ID
-            try (ResultSet rs = userStmt.getGeneratedKeys()) {
-                if (rs.next()) {
-                    customer.setUserId(rs.getLong(1));
-                }
-            }
-        }
-
-        // Then, insert the customer profile
-        try (PreparedStatement customerStmt = connection.prepareStatement(INSERT_CUSTOMER)) {
-            customerStmt.setLong(1, customer.getUserId());
-            customerStmt.setString(2, customer.getNic());
-            customerStmt.setString(3, customer.getContactNumber());
-            customerStmt.setString(4, customer.getDefaultDeliveryAddress());
-            customerStmt.executeUpdate();
+    public void updatePasswordHash(Connection connection, long userId, String newPasswordHash) throws SQLException {
+        requireConnection(connection);
+        try (PreparedStatement stmt = connection.prepareStatement(UPDATE_PASSWORD_HASH)) {
+            stmt.setString(1, newPasswordHash);
+            stmt.setLong(2, userId);
+            stmt.executeUpdate();
         }
     }
 
-    /**
-     * Retrieve customer profile by user ID.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param userId User ID linking to users table
-     * @return K2639217_Customer object, or null if not found
-     * @throws SQLException if a database access error occurs
-     */
-    public com.freshmart.model.K2639217_Customer findCustomerByUserId(Connection connection, long userId) throws SQLException {
+    /** Inserts a customer user account into {@code users} and sets generated {@code id}. */
+    public long insertCustomerUser(Connection connection, K2639217_Customer customer) throws SQLException {
+        requireConnection(connection);
+        Objects.requireNonNull(customer, "Customer must not be null.");
+        try (PreparedStatement userStmt = connection.prepareStatement(INSERT_USER, Statement.RETURN_GENERATED_KEYS)) {
+            userStmt.setString(1, customer.getUsername());
+            userStmt.setString(2, customer.getEmail());
+            userStmt.setString(3, customer.getPasswordHash());
+            userStmt.setString(4, K2639217_Role.CUSTOMER.getDbValue());
+            userStmt.executeUpdate();
+
+            try (ResultSet rs = userStmt.getGeneratedKeys()) {
+                if (rs.next()) {
+                    long userId = rs.getLong(1);
+                    customer.setUserId(userId);
+                    return userId;
+                }
+            }
+        }
+        throw new SQLException("Failed to retrieve generated user ID.");
+    }
+
+    /** Inserts both {@code users} and {@code customers} rows within the caller's transaction. */
+    public void createUserAndCustomer(Connection connection, K2639217_Customer customer) throws SQLException {
+        requireConnection(connection);
+        Objects.requireNonNull(customer, "Customer must not be null.");
+        long userId = insertCustomerUser(connection, customer);
+
+        try (PreparedStatement customerStmt = connection.prepareStatement(INSERT_CUSTOMER, Statement.RETURN_GENERATED_KEYS)) {
+            customerStmt.setLong(1, userId);
+            customerStmt.setString(2, customer.getNic());
+            customerStmt.setString(3, customer.getFullName());
+            customerStmt.setString(4, customer.getContactNumber());
+            customerStmt.setString(5, customer.getDefaultDeliveryAddress());
+            customerStmt.executeUpdate();
+
+            try (ResultSet rs = customerStmt.getGeneratedKeys()) {
+                if (rs.next()) {
+                    customer.setCustomerId(rs.getLong(1));
+                }
+            }
+        }
+    }
+
+    /** Retrieves customer profile joined with {@code users} email/username. */
+    public K2639217_Customer findCustomerByUserId(Connection connection, long userId) throws SQLException {
+        requireConnection(connection);
         try (PreparedStatement stmt = connection.prepareStatement(FIND_CUSTOMER_BY_USER_ID)) {
             stmt.setLong(1, userId);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    com.freshmart.model.K2639217_Customer customer = new com.freshmart.model.K2639217_Customer();
+                    K2639217_Customer customer = new K2639217_Customer();
+                    customer.setCustomerId(rs.getLong("id"));
                     customer.setUserId(rs.getLong("user_id"));
                     customer.setNic(rs.getString("nic"));
-                    customer.setContactNumber(rs.getString("mobile"));
+                    customer.setFullName(rs.getString("full_name"));
+                    customer.setContactNumber(rs.getString("contact_number"));
                     customer.setDefaultDeliveryAddress(rs.getString("default_delivery_address"));
+                    customer.setEmail(rs.getString("email"));
+                    customer.setUsername(rs.getString("username"));
+                    Timestamp createTs = rs.getTimestamp("create_ts");
+                    if (createTs != null) customer.setCreateTs(createTs.toLocalDateTime());
+                    Timestamp updateTs = rs.getTimestamp("update_ts");
+                    if (updateTs != null) customer.setUpdateTs(updateTs.toLocalDateTime());
                     return customer;
                 }
             }
         }
         return null;
+    }
+
+    private K2639217_User mapUser(ResultSet rs) throws SQLException {
+        String roleStr = rs.getString("role");
+        K2639217_Role role = K2639217_Role.fromDbValue(roleStr);
+        if (role == null || !role.isPersistable()) {
+            throw new SQLException("Unsupported user role in database: " + roleStr);
+        }
+
+        K2639217_User user = (role == K2639217_Role.ADMIN)
+                ? new K2639217_Administrator()
+                : new K2639217_Customer();
+
+        user.setId(rs.getLong("id"));
+        user.setUsername(rs.getString("username"));
+        user.setEmail(rs.getString("email"));
+        user.setPasswordHash(rs.getString("password_hash"));
+        user.setRole(role);
+        Timestamp createTs = rs.getTimestamp("create_ts");
+        if (createTs != null) user.setCreateTs(createTs.toLocalDateTime());
+        Timestamp updateTs = rs.getTimestamp("update_ts");
+        if (updateTs != null) user.setUpdateTs(updateTs.toLocalDateTime());
+        return user;
     }
 }

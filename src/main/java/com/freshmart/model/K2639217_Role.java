@@ -2,7 +2,8 @@ package com.freshmart.model;
 
 /**
  * Enumeration for user roles in the FreshMart system.
- * Maps to the {@code users.role} ENUM('ADMIN', 'CUSTOMER') database field.
+ * Maps persistent roles to the {@code users.role} ENUM('ADMIN', 'CUSTOMER') database field.
+ * {@link #GUEST} is an in-memory browsing role and is never persisted in the {@code users} table.
  */
 public enum K2639217_Role {
     ADMIN("ADMIN", true),
@@ -25,10 +26,16 @@ public enum K2639217_Role {
         return persistable;
     }
 
+    /** Maps a database role string ('ADMIN' or 'CUSTOMER') to its enum value; returns null for GUEST/unknown. */
     public static K2639217_Role fromDbValue(String dbValue) {
-        if (dbValue == null) return null;
+        if (dbValue == null || dbValue.isBlank()) {
+            return null;
+        }
+        String normalized = dbValue.trim();
         for (K2639217_Role role : values()) {
-            if (role.dbValue.equals(dbValue)) return role;
+            if (role.persistable && role.dbValue != null && role.dbValue.equalsIgnoreCase(normalized)) {
+                return role;
+            }
         }
         return null;
     }
@@ -39,6 +46,10 @@ public enum K2639217_Role {
 
     public boolean isCustomer() {
         return this == CUSTOMER;
+    }
+
+    public boolean isCustomerOrAbove() {
+        return this == CUSTOMER || this == ADMIN;
     }
 
     public boolean isGuest() {

@@ -1,77 +1,131 @@
 package com.freshmart.repository;
 
-import com.freshmart.model.K2639217_Product;
 import com.freshmart.model.K2639217_Category;
+import com.freshmart.model.K2639217_Product;
+
 import java.sql.Connection;
-import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * Repository for product CRUD operations.
- * Provides create, read, update, soft delete, and restore functionality.
- * All methods use a caller-owned transaction connection.
+ * Repository for {@code products} table persistence.
+ * Maps to actual schema columns (id, category_id, code, name, unit_price, stock_quantity,
+ * stock_status, low_stock_threshold, manual_stock_status_override, soft_delete,
+ * description, unit_of_measurement, create_ts, update_ts).
  */
 public class K2639217_ProductRepository {
 
-    // SQL statements
+    private static final String BASE_SELECT =
+            "SELECT p.id, p.category_id, p.code, p.name, p.unit_price, p.stock_quantity, "
+            + "p.stock_status, p.low_stock_threshold, p.manual_stock_status_override, "
+            + "p.soft_delete, p.description, p.unit_of_measurement, p.create_ts, p.update_ts, "
+            + "c.prefix AS cat_prefix, c.name AS cat_name, c.description AS cat_desc, "
+            + "c.delivery_fee AS cat_delivery_fee, c.minimum_order AS cat_min_order, "
+            + "c.discount_rate AS cat_discount_rate, c.tax_rate AS cat_tax_rate "
+            + "FROM products p INNER JOIN categories c ON p.category_id = c.id ";
+
+    private static final String FIND_BY_ID =
+            BASE_SELECT + "WHERE p.id = ?";
+
+    private static final String FIND_BY_ID_LOCKED =
+            BASE_SELECT + "WHERE p.id = ? FOR UPDATE";
+
     private static final String FIND_BY_CODE =
-        "SELECT product_id, product_code, product_name, category_code, unit_price, "
-        + "stock_quantity, low_stock_threshold, unit_of_measure, description, active, created_at, updated_at "
-        + "FROM products WHERE product_code = ?";
+            BASE_SELECT + "WHERE UPPER(p.code) = UPPER(?)";
+
+    private static final String FIND_BY_CODE_LOCKED =
+            BASE_SELECT + "WHERE UPPER(p.code) = UPPER(?) FOR UPDATE";
 
     private static final String FIND_BY_NAME =
-        "SELECT product_id, product_code, product_name, category_code, unit_price, "
-        + "stock_quantity, low_stock_threshold, unit_of_measure, description, active, created_at, updated_at "
-        + "FROM products WHERE LOWER(product_name) LIKE ? ORDER BY product_name";
+            BASE_SELECT + "WHERE LOWER(p.name) LIKE ? ORDER BY p.name";
 
     private static final String FIND_BY_CATEGORY =
-        "SELECT product_id, product_code, product_name, category_code, unit_price, "
-        + "stock_quantity, low_stock_threshold, unit_of_measure, description, active, created_at, updated_at "
-        + "FROM products WHERE category_code = ? ORDER BY product_name";
+            BASE_SELECT + "WHERE UPPER(c.prefix) = UPPER(?) ORDER BY p.name";
 
-    private static final String FIND_BY_STOCK =
-        "SELECT product_id, product_code, product_name, category_code, unit_price, "
-        + "stock_quantity, low_stock_threshold, unit_of_measure, description, active, created_at, updated_at "
-        + "FROM products WHERE stock_quantity = ? ORDER BY product_name";
+    private static final String FIND_BY_STOCK_STATUS =
+            BASE_SELECT + "WHERE p.stock_status = ? ORDER BY p.name";
 
     private static final String FIND_ALL =
-        "SELECT product_id, product_code, product_name, category_code, unit_price, "
-        + "stock_quantity, low_stock_threshold, unit_of_measure, description, active, created_at, updated_at "
-        + "FROM products ORDER BY product_name";
+            BASE_SELECT + "ORDER BY p.name";
+
+    private static final String FIND_ALL_ACTIVE =
+            BASE_SELECT + "WHERE p.soft_delete = 0 ORDER BY p.name";
+
+    private static final String CHECK_DUPLICATE_NAME_IN_CATEGORY =
+            "SELECT COUNT(*) FROM products p INNER JOIN categories c ON p.category_id = c.id "
+            + "WHERE LOWER(p.name) = LOWER(?) AND UPPER(c.prefix) = UPPER(?) AND p.id <> ?";
+
+    private static final String FIND_CATEGORY_ID_BY_PREFIX =
+            "SELECT id FROM categories WHERE UPPER(prefix) = UPPER(?)";
 
     private static final String INSERT_PRODUCT =
-        "INSERT INTO products (product_code, product_name, category_code, unit_price, "
-        + "stock_quantity, low_stock_threshold, unit_of_measure, description, active, created_at, updated_at) "
-        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            "INSERT INTO products (category_id, code, name, unit_price, stock_quantity, stock_status, "
+            + "low_stock_threshold, manual_stock_status_override, soft_delete, description, unit_of_measurement) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-    private static final String UPDATE_PRODUCT =
-        "UPDATE products SET product_name = ?, category_code = ?, unit_price = ?, "
-        + "stock_quantity = ?, low_stock_threshold = ?, unit_of_measure = ?, description = ?, "
-        + "active = ?, updated_at = ? WHERE product_code = ?";
+    /** General product update: never overwrites stock_quantity or immutable code. */
+    private static final String UPDATE_PRODUCT_DETAILS =
+            "UPDATE products SET category_id = ?, name = ?, unit_price = ?, low_stock_threshold = ?, "
+            + "unit_of_measurement = ?, description = ?, soft_delete = ? WHERE UPPER(code) = UPPER(?)";
+
+    /** Inventory-only update: updates stock_quantity, stock_status, low_stock_threshold, and manual override. */
+    private static final String UPDATE_STOCK_STATE =
+            "UPDATE products SET stock_quantity = ?, stock_status = ?, low_stock_threshold = ?, "
+            + "manual_stock_status_override = ? WHERE id = ?";
 
     private static final String SOFT_DELETE_PRODUCT =
-        "UPDATE products SET active = false, updated_at = ? WHERE product_code = ?";
+            "UPDATE products SET soft_delete = 1 WHERE UPPER(code) = UPPER(?)";
 
     private static final String RESTORE_PRODUCT =
-        "UPDATE products SET active = true, updated_at = ? WHERE product_code = ?";
+            "UPDATE products SET soft_delete = 0 WHERE UPPER(code) = UPPER(?)";
 
-    /**
-     * Find product by exact product code (case-insensitive).
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code to search for (e.g., VEG0001)
-     * @return List of products matching the code
-     * @throws SQLException if a database access error occurs
-     */
-    public java.util.List<K2639217_Product> searchByCode(Connection connection, String productCode) throws SQLException {
-        java.util.List<K2639217_Product> products = new java.util.ArrayList<>();
-        String upperCode = productCode.toUpperCase().trim();
+    private static final String ASSIGN_GENERATED_CODE =
+            "UPDATE products SET code = ? WHERE id = ?";
+
+    private static void requireConnection(Connection connection) {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+    }
+
+    public K2639217_Product findById(Connection connection, long productId) throws SQLException {
+        requireConnection(connection);
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_ID)) {
+            stmt.setLong(1, productId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSet(rs);
+                }
+            }
+        }
+        return null;
+    }
+
+    public K2639217_Product findByIdLocked(Connection connection, long productId) throws SQLException {
+        requireConnection(connection);
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_ID_LOCKED)) {
+            stmt.setLong(1, productId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    return mapResultSet(rs);
+                }
+            }
+        }
+        return null;
+    }
+
+    public List<K2639217_Product> searchByCode(Connection connection, String productCode) throws SQLException {
+        requireConnection(connection);
+        List<K2639217_Product> products = new ArrayList<>();
+        if (productCode == null || productCode.isBlank()) {
+            return products;
+        }
         try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_CODE)) {
-            stmt.setString(1, upperCode);
+            stmt.setString(1, productCode.trim());
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     K2639217_Product product = mapResultSet(rs);
@@ -84,390 +138,265 @@ public class K2639217_ProductRepository {
         return products;
     }
 
-    /**
-     * Find products by exact product code (case-insensitive).
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code to search for (e.g., VEG0001)
-     * @return List of products matching the code
-     * @throws SQLException if a database access error occurs
-     */
     public K2639217_Product findByCode(Connection connection, String productCode) throws SQLException {
-        K2639217_Product product = null;
-        String upperCode = productCode.toUpperCase().trim();
+        requireConnection(connection);
+        if (productCode == null || productCode.isBlank()) {
+            return null;
+        }
         try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_CODE)) {
-            stmt.setString(1, upperCode);
+            stmt.setString(1, productCode.trim());
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    product = mapResultSet(rs);
+                    return mapResultSet(rs);
                 }
             }
         }
-        return product;
+        return null;
     }
 
-    /**
-     * Find a product for stock manipulation using row locking.
-     * Uses SELECT FOR UPDATE to lock the product row and prevent
-     * concurrent updates from causing lost stock changes or negative quantities.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code (e.g., VEG0001)
-     * @return The locked product object, or null if not found
-     * @throws SQLException if a database access error occurs
-     */
     public K2639217_Product findProductLocked(Connection connection, String productCode) throws SQLException {
-        K2639217_Product product = null;
-        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_CODE)) {
-            stmt.setString(1, productCode);
+        requireConnection(connection);
+        if (productCode == null || productCode.isBlank()) {
+            return null;
+        }
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_CODE_LOCKED)) {
+            stmt.setString(1, productCode.trim());
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
-                    product = mapResultSet(rs);
+                    return mapResultSet(rs);
                 }
             }
         }
-        return product;
+        return null;
     }
 
-    /**
-     * Find products by case-insensitive partial name search.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param name The search term for product name
-     * @return List of products matching the name (partial, case-insensitive)
-     * @throws SQLException if a database access error occurs
-     */
-    public java.util.List<K2639217_Product> searchByName(Connection connection, String name) throws SQLException {
-        java.util.List<K2639217_Product> products = new java.util.ArrayList<>();
-        String searchPattern = "%" + name.toLowerCase() + "%";
+    public List<K2639217_Product> searchByName(Connection connection, String searchTerm) throws SQLException {
+        requireConnection(connection);
+        List<K2639217_Product> products = new ArrayList<>();
+        String term = searchTerm == null ? "" : searchTerm.toLowerCase().trim();
         try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_NAME)) {
-            stmt.setString(1, searchPattern);
+            stmt.setString(1, "%" + term + "%");
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
-                    K2639217_Product product = mapResultSet(rs);
-                    if (product.isActive()) {
-                        products.add(product);
-                    }
+                    products.add(mapResultSet(rs));
                 }
             }
         }
         return products;
     }
 
-    /**
-     * List products with optional filters and search.
-     * 
-     * @param categoryCode Filter by category code (or null for all)
-     * @param stockStatus Filter by stock status (or null for all)
-     * @param searchTerm Search term for product name (or null for no search)
-     * @param activeOnly If true, only show active products
-     * @return List of products
-     * @throws SQLException if a database access error occurs
-     */
-    public java.util.List<K2639217_Product> listProducts(String categoryCode, String stockStatus, String searchTerm, boolean activeOnly) throws SQLException {
-        java.util.List<K2639217_Product> products = new java.util.ArrayList<>();
-
-        if (searchTerm != null && !searchTerm.trim().isEmpty()) {
-            // Search mode
-            String trimTerm = searchTerm.trim().toLowerCase();
-            // Try exact product code match first (case-insensitive)
-            if (searchByCode(null, trimTerm).size() == 1) {
-                products = searchByCode(null, trimTerm);
-            } else {
-                // Do case-insensitive name search
-                products = searchByName(null, trimTerm);
-            }
-            // Apply filters
-            if (categoryCode != null && !categoryCode.isEmpty()) {
-                products.removeIf(p -> p.getCategory() == null || !p.getCategory().getCodePrefix().equalsIgnoreCase(categoryCode));
-            }
-            if (stockStatus != null && !stockStatus.isEmpty()) {
-                products.removeIf(p -> {
-                    int qty = p.getStockQuantity();
-                    int threshold = p.getLowStockThreshold();
-                    switch (stockStatus.toLowerCase()) {
-                        case "in_stock": return qty > threshold;
-                        case "low_stock": return qty > 0 && qty <= threshold;
-                        case "out_of_stock": return qty == 0;
-                        default: return true;
-                    }
-                });
-            }
-            if (activeOnly) {
-                products.removeIf(p -> !p.isActive());
-            }
-        } else if (categoryCode != null && !categoryCode.isEmpty()) {
-            // Find by category only
-            // Note: this version doesn't take connection - uses in-memory filtering
-            // For connection-based, use findByCategory with a proper connection
-            products = findByCategory(null, categoryCode);
-            // Filter by stock status if specified
-            if (stockStatus != null && !stockStatus.isEmpty()) {
-                products.removeIf(p -> {
-                    int qty = p.getStockQuantity();
-                    int threshold = p.getLowStockThreshold();
-                    switch (stockStatus.toLowerCase()) {
-                        case "in_stock": return qty > threshold;
-                        case "low_stock": return qty > 0 && qty <= threshold;
-                        case "out_of_stock": return qty == 0;
-                        default: return true;
-                    }
-                });
-            }
-            // Filter by activeOnly if specified
-            if (activeOnly) {
-                products.removeIf(p -> !p.isActive());
-            }
-        } else if (stockStatus != null && !stockStatus.isEmpty()) {
-            products = findByStockStatus(null, stockStatus);
-            if (activeOnly) {
-                products.removeIf(p -> !p.isActive());
-            }
-        } else {
-            // No filter - find all active products
-            products = findAllActive();
+    public List<K2639217_Product> findByCategory(Connection connection, String categoryCode) throws SQLException {
+        requireConnection(connection);
+        List<K2639217_Product> products = new ArrayList<>();
+        if (categoryCode == null || categoryCode.isBlank()) {
+            return products;
         }
-
-        return products;
-    }
-
-    /**
-     * Find all active products (internal helper, no connection needed for in-memory).
-     * In production, use findAll(Connection connection) with a caller-owned transaction.
-     * 
-     * @return List of active products
-     * @throws SQLException if a database access error occurs
-     */
-    private java.util.List<K2639217_Product> findAllActive() throws SQLException {
-        // This is a placeholder - in a full implementation, this would need a connection
-        // For now, return empty list as the connection-based methods are preferred
-        return new java.util.ArrayList<>();
-    }
-
-    /**
-     * Find all products with a caller-owned transaction connection.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @return List of active products
-     * @throws SQLException if a database access error occurs
-     */
-    public java.util.List<K2639217_Product> findAll(Connection connection) throws SQLException {
-        java.util.List<K2639217_Product> products = new java.util.ArrayList<>();
-        try (PreparedStatement stmt = connection.prepareStatement(FIND_ALL)) {
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    K2639217_Product product = mapResultSet(rs);
-                    if (product.isActive()) {
-                        products.add(product);
-                    }
-                }
-            }
-        }
-        return products;
-    }
-
-    /**
-     * Find all products (including inactive) with a caller-owned transaction connection.
-     * Used by inventory management to view all products.
-     *
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @return List of all products
-     * @throws SQLException if a database access error occurs
-     */
-    public java.util.List<K2639217_Product> findAllProducts(Connection connection) throws SQLException {
-        java.util.List<K2639217_Product> products = new java.util.ArrayList<>();
-        try (PreparedStatement stmt = connection.prepareStatement(FIND_ALL)) {
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    K2639217_Product product = mapResultSet(rs);
-                    products.add(product);
-                }
-            }
-        }
-        return products;
-    }
-
-    /**
-     * Find products by category code with a caller-owned transaction connection.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param categoryCode The category code prefix (VEG, FRT, DRY, HHE)
-     * @return List of products in the category
-     * @throws SQLException if a database access error occurs
-     */
-    public java.util.List<K2639217_Product> findByCategory(Connection connection, String categoryCode) throws SQLException {
-        java.util.List<K2639217_Product> products = new java.util.ArrayList<>();
         try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_CATEGORY)) {
-            stmt.setString(1, categoryCode);
+            stmt.setString(1, categoryCode.trim());
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
-                    K2639217_Product product = mapResultSet(rs);
-                    if (product.isActive()) {
-                        products.add(product);
-                    }
+                    products.add(mapResultSet(rs));
                 }
             }
         }
         return products;
     }
 
-    /**
-     * Find products by stock status filter.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param stockStatus The stock status filter value (0 for out_of_stock, 1+ for others)
-     * @return List of products matching the stock status
-     * @throws SQLException if a database access error occurs
-     */
-    public java.util.List<K2639217_Product> findByStockStatus(Connection connection, String stockStatus) throws SQLException {
-        java.util.List<K2639217_Product> products = new java.util.ArrayList<>();
-        // stock_quantity = 0 means out of stock
-        int qtyFilter = "out_of_stock".equalsIgnoreCase(stockStatus) ? 0 : -1;
-        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_STOCK)) {
-            stmt.setInt(1, qtyFilter);
+    public List<K2639217_Product> findByStockStatus(Connection connection, String stockStatus) throws SQLException {
+        requireConnection(connection);
+        List<K2639217_Product> products = new ArrayList<>();
+        String dbStatus = K2639217_Product.toDbStockStatus(stockStatus);
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_STOCK_STATUS)) {
+            stmt.setString(1, dbStatus);
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
-                    K2639217_Product product = mapResultSet(rs);
-                    if (product.isActive()) {
-                        products.add(product);
-                    }
+                    products.add(mapResultSet(rs));
                 }
             }
         }
         return products;
     }
 
-    /**
-     * Add a new product to the database.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param product Product object with all data (productId will be set from generated key)
-     * @throws SQLException if a database access error occurs
-     */
+    public List<K2639217_Product> findAll(Connection connection) throws SQLException {
+        return findAll(connection, true);
+    }
+
+    public List<K2639217_Product> findAll(Connection connection, boolean includeInactive) throws SQLException {
+        requireConnection(connection);
+        List<K2639217_Product> products = new ArrayList<>();
+        String sql = includeInactive ? FIND_ALL : FIND_ALL_ACTIVE;
+        try (PreparedStatement stmt = connection.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
+            while (rs.next()) {
+                products.add(mapResultSet(rs));
+            }
+        }
+        return products;
+    }
+
+    public boolean existsDuplicateNameInCategory(Connection connection, String name,
+                                                 String categoryPrefix, long excludeProductId) throws SQLException {
+        requireConnection(connection);
+        if (name == null || categoryPrefix == null) {
+            return false;
+        }
+        try (PreparedStatement stmt = connection.prepareStatement(CHECK_DUPLICATE_NAME_IN_CATEGORY)) {
+            stmt.setString(1, name.trim());
+            stmt.setString(2, categoryPrefix.trim());
+            stmt.setLong(3, excludeProductId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
+    /** Inserts a new product and populates its database-generated {@code productId}. */
     public void addProduct(Connection connection, K2639217_Product product) throws SQLException {
-        try (PreparedStatement stmt = connection.prepareStatement(INSERT_PRODUCT, java.sql.Statement.RETURN_GENERATED_KEYS)) {
-            stmt.setString(1, product.getProductCode());
-            stmt.setString(2, product.getProductName());
-            stmt.setString(3, product.getCategory().getCodePrefix());
+        requireConnection(connection);
+        Objects.requireNonNull(product, "Product must not be null.");
+        long categoryId = resolveCategoryId(connection, product.getCategory());
+        String dbStockStatus = K2639217_Product.toDbStockStatus(product.computeEffectiveStockStatus());
+        String dbOverride = product.getManualStockStatusOverride() != null
+                && !product.getManualStockStatusOverride().isBlank()
+                ? K2639217_Product.toDbStockStatus(product.getManualStockStatusOverride())
+                : null;
+
+        try (PreparedStatement stmt = connection.prepareStatement(INSERT_PRODUCT, Statement.RETURN_GENERATED_KEYS)) {
+            stmt.setLong(1, categoryId);
+            stmt.setString(2, product.getProductCode().toUpperCase().trim());
+            stmt.setString(3, product.getProductName().trim());
             stmt.setBigDecimal(4, product.getUnitPrice());
             stmt.setInt(5, product.getStockQuantity());
-            stmt.setInt(6, product.getLowStockThreshold());
-            stmt.setString(7, product.getUnitOfMeasure());
-            stmt.setString(8, product.getDescription());
-            stmt.setBoolean(9, true); // active
-            stmt.setString(10, product.getCreatedAt().toString());
-            stmt.setString(11, product.getUpdatedAt().toString());
+            stmt.setString(6, dbStockStatus);
+            stmt.setInt(7, product.getLowStockThreshold());
+            stmt.setString(8, dbOverride);
+            stmt.setInt(9, product.isSoftDelete() ? 1 : 0);
+            stmt.setString(10, product.getDescription());
+            stmt.setString(11, product.getUnitOfMeasure());
             stmt.executeUpdate();
-            
-            // Set the generated product ID
-            try (java.sql.ResultSet generatedKeys = stmt.getGeneratedKeys()) {
-                if (generatedKeys.next()) {
-                    product.setProductId(generatedKeys.getLong(1));
+
+            try (ResultSet rs = stmt.getGeneratedKeys()) {
+                if (rs.next()) {
+                    product.setProductId(rs.getLong(1));
                 }
             }
         }
     }
 
-    /**
-     * Update an existing product in the database.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param product Product object with updated data
-     * @throws SQLException if a database access error occurs
-     */
+    /** General product edit: updates metadata and pricing only; never overwrites stock_quantity. */
     public void updateProduct(Connection connection, K2639217_Product product) throws SQLException {
-        try (PreparedStatement stmt = connection.prepareStatement(UPDATE_PRODUCT)) {
-            stmt.setString(1, product.getProductName());
-            stmt.setString(2, product.getCategory().getCodePrefix());
+        requireConnection(connection);
+        Objects.requireNonNull(product, "Product must not be null.");
+        long categoryId = resolveCategoryId(connection, product.getCategory());
+        try (PreparedStatement stmt = connection.prepareStatement(UPDATE_PRODUCT_DETAILS)) {
+            stmt.setLong(1, categoryId);
+            stmt.setString(2, product.getProductName().trim());
             stmt.setBigDecimal(3, product.getUnitPrice());
-            stmt.setInt(4, product.getStockQuantity());
-            stmt.setInt(5, product.getLowStockThreshold());
-            stmt.setString(6, product.getUnitOfMeasure());
-            stmt.setString(7, product.getDescription());
-            stmt.setBoolean(8, product.isActive());
-            stmt.setString(9, product.getUpdatedAt().toString());
-            stmt.setString(10, product.getProductCode());
+            stmt.setInt(4, product.getLowStockThreshold());
+            stmt.setString(5, product.getUnitOfMeasure());
+            stmt.setString(6, product.getDescription());
+            stmt.setInt(7, product.isSoftDelete() ? 1 : 0);
+            stmt.setString(8, product.getProductCode().trim());
             stmt.executeUpdate();
         }
     }
 
-    /**
-     * Soft delete a product (mark as inactive).
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code to soft delete
-     * @throws SQLException if a database access error occurs
-     */
+    /** Inventory-only update: persists stock_quantity, stock_status, low_stock_threshold, and manual override. */
+    public void updateStockState(Connection connection, K2639217_Product product) throws SQLException {
+        requireConnection(connection);
+        Objects.requireNonNull(product, "Product must not be null.");
+        String dbStockStatus = K2639217_Product.toDbStockStatus(product.getStockStatus());
+        String dbOverride = product.getManualStockStatusOverride() != null
+                && !product.getManualStockStatusOverride().isBlank()
+                ? K2639217_Product.toDbStockStatus(product.getManualStockStatusOverride())
+                : null;
+        try (PreparedStatement stmt = connection.prepareStatement(UPDATE_STOCK_STATE)) {
+            stmt.setInt(1, product.getStockQuantity());
+            stmt.setString(2, dbStockStatus);
+            stmt.setInt(3, product.getLowStockThreshold());
+            stmt.setString(4, dbOverride);
+            stmt.setLong(5, product.getProductId());
+            stmt.executeUpdate();
+        }
+    }
+
     public void softDeleteProduct(Connection connection, String productCode) throws SQLException {
+        requireConnection(connection);
         try (PreparedStatement stmt = connection.prepareStatement(SOFT_DELETE_PRODUCT)) {
-            stmt.setString(1, java.time.LocalDateTime.now().toString());
-            stmt.setString(2, productCode);
+            stmt.setString(1, productCode.trim());
             stmt.executeUpdate();
         }
     }
 
-    /**
-     * Restore a soft-deleted product (set active = true).
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code to restore
-     * @throws SQLException if a database access error occurs
-     */
     public void restoreProduct(Connection connection, String productCode) throws SQLException {
+        requireConnection(connection);
         try (PreparedStatement stmt = connection.prepareStatement(RESTORE_PRODUCT)) {
-            stmt.setString(1, java.time.LocalDateTime.now().toString());
-            stmt.setString(2, productCode);
+            stmt.setString(1, productCode.trim());
             stmt.executeUpdate();
         }
     }
 
-    /**
-     * Map a ResultSet row to a K2639217_Product object.
-     * 
-     * @param rs ResultSet containing product data
-     * @return Mapped product object
-     * @throws SQLException if a database access error occurs
-     */
-    private K2639217_Product mapResultSet(ResultSet rs) throws SQLException {
-        K2639217_Product product = new K2639217_Product();
-        product.setProductId(rs.getLong("product_id"));
-        product.setProductCode(rs.getString("product_code"));
-        product.setProductName(rs.getString("product_name"));
-        
-        // Map category from code prefix
-        String categoryCode = rs.getString("category_code");
-        if (categoryCode != null) {
-            K2639217_Category cat = K2639217_Category.fromCodePrefix(categoryCode);
-            if (cat != null) {
-                product.setCategory(cat);
+    /** Assigns the generated immutable code based on category prefix + generated numeric ID. */
+    public void assignGeneratedCode(Connection connection, long productId, String generatedCode) throws SQLException {
+        requireConnection(connection);
+        try (PreparedStatement stmt = connection.prepareStatement(ASSIGN_GENERATED_CODE)) {
+            stmt.setString(1, generatedCode);
+            stmt.setLong(2, productId);
+            stmt.executeUpdate();
+        }
+    }
+
+    private long resolveCategoryId(Connection connection, K2639217_Category category) throws SQLException {
+        if (category == null) {
+            throw new IllegalArgumentException("Product category must not be null.");
+        }
+        if (category.getId() > 0) {
+            return category.getId();
+        }
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_CATEGORY_ID_BY_PREFIX)) {
+            stmt.setString(1, category.getCodePrefix());
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    long id = rs.getLong(1);
+                    category.setId(id);
+                    return id;
+                }
             }
         }
-        
+        throw new SQLException("Category not found in database: " + category.getCodePrefix());
+    }
+
+    private K2639217_Product mapResultSet(ResultSet rs) throws SQLException {
+        K2639217_Category category = new K2639217_Category(
+                rs.getLong("category_id"),
+                rs.getString("cat_prefix"),
+                rs.getString("cat_name"),
+                rs.getString("cat_desc"),
+                rs.getBigDecimal("cat_delivery_fee"),
+                rs.getBigDecimal("cat_min_order"),
+                rs.getBigDecimal("cat_discount_rate"),
+                rs.getBigDecimal("cat_tax_rate")
+        );
+
+        K2639217_Product product = new K2639217_Product();
+        product.setProductId(rs.getLong("id"));
+        product.setProductCode(rs.getString("code"));
+        product.setProductName(rs.getString("name"));
+        product.setCategory(category);
         product.setUnitPrice(rs.getBigDecimal("unit_price"));
         product.setStockQuantity(rs.getInt("stock_quantity"));
         product.setLowStockThreshold(rs.getInt("low_stock_threshold"));
-        product.setUnitOfMeasure(rs.getString("unit_of_measure"));
+        String rawOverride = rs.getString("manual_stock_status_override");
+        product.setManualStockStatusOverride(rawOverride != null ? K2639217_Product.fromDbStockStatus(rawOverride) : null);
+        product.setStockStatus(K2639217_Product.fromDbStockStatus(rs.getString("stock_status")));
+        product.setSoftDelete(rs.getInt("soft_delete") == 1);
         product.setDescription(rs.getString("description"));
-        product.setActive(rs.getBoolean("active"));
-        
-        // Compute stock status based on quantity and threshold
-        computeStockStatus(product);
-        
-        return product;
-    }
+        product.setUnitOfMeasure(rs.getString("unit_of_measurement"));
 
-    /**
-     * Compute stock status based on quantity and threshold.
-     * 
-     * @param product The product to compute status for
-     */
-    private void computeStockStatus(K2639217_Product product) {
-        if (product.getStockQuantity() <= 0) {
-            product.setStockStatus("Out of Stock");
-        } else if (product.getStockQuantity() <= product.getLowStockThreshold()) {
-            product.setStockStatus("Low Stock");
-        } else {
-            product.setStockStatus("In Stock");
-        }
+        Timestamp createTs = rs.getTimestamp("create_ts");
+        if (createTs != null) product.setCreatedAt(createTs.toLocalDateTime());
+        Timestamp updateTs = rs.getTimestamp("update_ts");
+        if (updateTs != null) product.setUpdatedAt(updateTs.toLocalDateTime());
+        return product;
     }
 }

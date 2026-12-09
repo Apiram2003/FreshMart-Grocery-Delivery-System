@@ -1,52 +1,37 @@
 package com.freshmart.model;
 
-import java.util.Objects;
-
 /**
- * Administrator user extending the base User class.
- * Maps to the {@code users} table with role='ADMIN'.
- * Administrator accounts are preconfigured and have full management privileges.
+ * Administrator user extending {@link K2639217_User}.
+ * Maps to the {@code users} table with {@code role='ADMIN'}.
  */
 public class K2639217_Administrator extends K2639217_User {
 
-    /**
-     * Default constructor. Sets role to ADMIN and active to true.
-     */
+    /** Default constructor. Sets role to ADMIN. */
     public K2639217_Administrator() {
-        super();
+        super(0L, null, null, K2639217_Role.ADMIN, true);
     }
 
     /**
      * Parameterized constructor.
-     * 
-     * @param id Unique identifier
-     * @param email Email address
+     *
+     * @param id       Unique user identifier (users.id)
+     * @param email    Email address
      * @param username Login username
      */
     public K2639217_Administrator(long id, String email, String username) {
         super(id, email, username, K2639217_Role.ADMIN, true);
     }
 
-    /**
-     * Checks if this user is an administrator.
-     * 
-     * @return true if this administrator has the ADMINISTRATOR role
-     */
+    @Override
+    public void setRole(K2639217_Role role) {
+        if (role != K2639217_Role.ADMIN) {
+            throw new IllegalArgumentException("Administrator must have ADMIN role.");
+        }
+        super.setRole(role);
+    }
+
+    @Override
     public boolean isAdministrator() {
-        return role == K2639217_Role.ADMIN;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        if (!super.equals(o)) return false;
-        K2639217_Administrator that = (K2639217_Administrator) o;
-        return Objects.equals(getRole(), that.getRole());
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(super.hashCode(), getRole());
+        return getRole() == K2639217_Role.ADMIN;
     }
 }

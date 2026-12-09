@@ -1,165 +1,180 @@
 package com.freshmart.session;
 
+import com.freshmart.model.K2639217_Administrator;
+import com.freshmart.model.K2639217_Customer;
 import com.freshmart.model.K2639217_Role;
 
 /**
- * Simple in-memory session manager for FreshMart authentication.
- * 
- * Supports three states:
- * - ADMINISTRATOR: Logged-in administrator account
- * - CUSTOMER: Logged-in customer account
- * - GUEST: In-memory session only, no database record
- * - LOGGED_OUT: No active session
- * 
- * Stores only necessary session information. Guest sessions do not create
- * database user records. Session data is cleared during logout.
- * 
- * Permissions are enforced in services and controllers, not through hidden UI buttons.
+ * Consistent in-memory session manager for FreshMart authentication and RBAC.
+ * Supports ADMIN, CUSTOMER, and in-memory GUEST states.
  */
 public class K2639217_SessionManager {
 
-    /** Current logged-in role. */
+    private static final K2639217_SessionManager INSTANCE = new K2639217_SessionManager();
+
     private K2639217_Role role;
-
-    /** Logged-in user identifier. */
     private long userId;
-
-    /** Customer ID if applicable. */
     private long customerId;
-
-    /** NIC if applicable. */
     private String nic;
-
-    /** Whether the session is a guest session. */
+    private String actorIdentifier;
+    private K2639217_Administrator currentAdministrator;
+    private K2639217_Customer currentCustomer;
     private boolean guestSession;
 
-    /** Default constructor - starts in LOGGED_OUT state. */
     public K2639217_SessionManager() {
-        this.role = K2639217_Role.GUEST;
-        this.userId = 0;
-        this.customerId = 0;
-        this.nic = null;
-        this.guestSession = true;
+        startGuestSession();
     }
 
-    /**
-     * Log in as an administrator.
-     * 
-     * @param userId Administrator user ID
-     */
-    public void loginAsAdministrator(long userId) {
+    public static K2639217_SessionManager getInstance() {
+        return INSTANCE;
+    }
+
+    public synchronized void loginAsAdministrator(K2639217_Administrator admin) {
+        if (admin == null || !admin.isAdministrator()) {
+            throw new IllegalArgumentException("Valid administrator required.");
+        }
         this.role = K2639217_Role.ADMIN;
-        this.userId = userId;
-        this.customerId = 0;
+        this.userId = admin.getId();
+        this.customerId = 0L;
         this.nic = null;
+        this.actorIdentifier = admin.getUsername() != null && !admin.getUsername().isBlank()
+                ? admin.getUsername()
+                : "ADMIN#" + admin.getId();
+        this.currentAdministrator = admin;
+        this.currentCustomer = null;
         this.guestSession = false;
     }
 
-    /**
-     * Log in as a customer.
-     * 
-     * @param customerId Customer ID
-     */
-    public void loginAsCustomer(long customerId) {
+    public synchronized void loginAsAdministrator(long userId) {
+        if (userId <= 0) {
+            throw new IllegalArgumentException("Valid administrator user ID required.");
+        }
+        this.role = K2639217_Role.ADMIN;
+        this.userId = userId;
+        this.customerId = 0L;
+        this.nic = null;
+        this.actorIdentifier = "ADMIN#" + userId;
+        this.currentAdministrator = new K2639217_Administrator(userId, null, this.actorIdentifier);
+        this.currentCustomer = null;
+        this.guestSession = false;
+    }
+
+    public synchronized void loginAsCustomer(K2639217_Customer customer) {
+        if (customer == null || customer.getRole() != K2639217_Role.CUSTOMER) {
+            throw new IllegalArgumentException("Valid customer required.");
+        }
+        this.role = K2639217_Role.CUSTOMER;
+        this.userId = customer.getUserId();
+        this.customerId = customer.getCustomerId();
+        this.nic = customer.getNic();
+        this.actorIdentifier = customer.getEmail() != null ? customer.getEmail() : "CUSTOMER#" + customer.getCustomerId();
+        this.currentCustomer = customer;
+        this.currentAdministrator = null;
+        this.guestSession = false;
+    }
+
+    public synchronized void loginAsCustomer(long customerId) {
+        if (customerId <= 0) {
+            throw new IllegalArgumentException("Valid customer ID required.");
+        }
         this.role = K2639217_Role.CUSTOMER;
         this.userId = customerId;
         this.customerId = customerId;
         this.nic = null;
+        this.actorIdentifier = "CUSTOMER#" + customerId;
+        this.currentCustomer = null;
+        this.currentAdministrator = null;
         this.guestSession = false;
     }
 
-    /**
-     * Start a guest session.
-     * No database user record is created.
-     */
-    public void startGuestSession() {
+    public synchronized void refreshCustomer(K2639217_Customer updated) {
+        if (!isCustomer() || updated == null || updated.getCustomerId() != this.customerId) {
+            throw new SecurityException("Cannot refresh profile for another customer.");
+        }
+        this.currentCustomer = updated;
+        this.nic = updated.getNic();
+        this.actorIdentifier = updated.getEmail() != null ? updated.getEmail() : this.actorIdentifier;
+    }
+
+    public synchronized void startGuestSession() {
         this.role = K2639217_Role.GUEST;
-        this.userId = 0;
-        this.customerId = 0;
+        this.userId = 0L;
+        this.customerId = 0L;
         this.nic = null;
+        this.actorIdentifier = null;
+        this.currentAdministrator = null;
+        this.currentCustomer = null;
         this.guestSession = true;
     }
 
-    /**
-     * Log out - clear all session data.
-     */
-    public void logout() {
-        this.role = K2639217_Role.GUEST;
-        this.userId = 0;
-        this.customerId = 0;
-        this.nic = null;
-        this.guestSession = true;
+    public synchronized void logout() {
+        startGuestSession();
     }
 
-    /**
-     * Check if current session is an administrator.
-     * 
-     * @return true if administrator, false otherwise
-     */
-    public boolean isAdministrator() {
+    public synchronized void requireAdministrator() {
+        if (!isAdministrator() || userId <= 0) {
+            throw new SecurityException("Administrator authorization is required.");
+        }
+    }
+
+    public synchronized void requireCustomer() {
+        if (!isCustomer() || userId <= 0) {
+            throw new SecurityException("Authenticated customer authorization is required.");
+        }
+    }
+
+    public synchronized void requireCustomerOwnership(long targetCustomerId) {
+        requireCustomer();
+        if (this.customerId != targetCustomerId) {
+            throw new SecurityException("Access denied: customer does not own this record.");
+        }
+    }
+
+    public synchronized K2639217_Role getRole() {
+        return role;
+    }
+
+    public synchronized boolean isAdministrator() {
         return role == K2639217_Role.ADMIN;
     }
 
-    /**
-     * Check if current session is a customer.
-     * 
-     * @return true if customer, false otherwise
-     */
-    public boolean isCustomer() {
+    public synchronized boolean isCustomer() {
         return role == K2639217_Role.CUSTOMER;
     }
 
-    /**
-     * Check if current session is a guest.
-     * 
-     * @return true if guest, false otherwise
-     */
-    public boolean isGuest() {
+    public synchronized boolean isGuest() {
         return role == K2639217_Role.GUEST;
     }
 
-    /**
-     * Get the current user ID.
-     * 
-     * @return User ID, or 0 if not logged in
-     */
-    public long getUserId() {
+    public synchronized long getUserId() {
         return userId;
     }
 
-    /**
-     * Get the customer ID.
-     * 
-     * @return Customer ID, or 0 if not applicable
-     */
-    public long getCustomerId() {
+    public synchronized long getCustomerId() {
         return customerId;
     }
 
-    /**
-     * Get the NIC if applicable.
-     * 
-     * @return NIC string, or null if not applicable
-     */
-    public String getNic() {
+    public synchronized String getNic() {
         return nic;
     }
 
-    /**
-     * Check if this is a guest session.
-     * 
-     * @return true if guest session, false otherwise
-     */
-    public boolean isGuestSession() {
+    public synchronized String getActorIdentifier() {
+        return actorIdentifier;
+    }
+
+    public synchronized K2639217_Administrator getCurrentAdministrator() {
+        return currentAdministrator;
+    }
+
+    public synchronized K2639217_Customer getCurrentCustomer() {
+        return currentCustomer;
+    }
+
+    public synchronized boolean isGuestSession() {
         return guestSession;
     }
 
-    /**
-     * Get a brief description of the current session state.
-     * 
-     * @return Session description string
-     */
-    public String getSessionDescription() {
+    public synchronized String getSessionDescription() {
         if (isAdministrator()) {
             return "Administrator logged in (ID: " + userId + ")";
         } else if (isCustomer()) {

@@ -1,33 +1,15 @@
 package com.freshmart.model;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Stock movement domain model mapping to the {@code stock_movements} database table.
- * Records all inventory changes with full audit trail.
- * 
- * @author Student K2639217
- * @version 1.0.0
+ * Stock movement domain model mapping to the {@code stock_movements} database table
+ * (id, product_id, type, quantity, previous_quantity, new_quantity, reason,
+ * related_order_id, responsible_user_id, responsible_user, create_ts).
  */
 public class K2639217_StockMovement {
 
-    /** Unique movement identifier. */
-    private long movementId;
-
-    /** Product identifier. */
-    private long productId;
-
-    /** Product code (denormalized for easy querying). */
-    private String productCode;
-
-    /** Product name (denormalized for easy querying). */
-    private String productName;
-
-    /** Category code (denormalized for easy querying). */
-    private String categoryCode;
-
-    /** Movement type. */
+    /** Movement type matching the database ENUM. */
     public enum MovementType {
         INITIAL_STOCK,
         STOCK_IN,
@@ -37,49 +19,59 @@ public class K2639217_StockMovement {
         ORDER_CANCELLATION
     }
 
+    /** Unique movement identifier (stock_movements.id). */
+    private long movementId;
+
+    /** Product identifier (stock_movements.product_id). */
+    private long productId;
+
+    /** Product code (populated via JOIN with products). */
+    private String productCode;
+
+    /** Product name (populated via JOIN with products). */
+    private String productName;
+
+    /** Category prefix code (populated via JOIN with categories). */
+    private String categoryCode;
+
+    /** Movement type (stock_movements.type). */
     private MovementType movementType;
 
-    /** Previous stock quantity before this movement. */
+    /** Previous stock quantity before this movement (stock_movements.previous_quantity). */
     private int previousQuantity;
 
-    /** Signed quantity change (positive for STOCK_IN/INITIAL_STOCK, 
-     * negative for STOCK_OUT/ADJUSTMENT with decrease, etc.). */
+    /** Signed quantity change (newQuantity - previousQuantity). */
     private int quantityChange;
 
-    /** New stock quantity after this movement. */
+    /** Unsigned movement quantity (stock_movements.quantity). */
+    private int quantity;
+
+    /** New stock quantity after this movement (stock_movements.new_quantity). */
     private int newQuantity;
 
-    /** Reason for the movement (e.g., "Initial stock", "Customer purchase", 
-     * "Stock adjustment", etc.). */
+    /** Reason for the movement (stock_movements.reason). */
     private String reason;
 
-    /** Authenticated administrator who performed the movement. */
+    /** Optional related order ID (stock_movements.related_order_id). */
+    private Long relatedOrderId;
+
+    /** Optional responsible user ID (stock_movements.responsible_user_id). */
+    private Long responsibleUserId;
+
+    /** Responsible administrator/user label (stock_movements.responsible_user). */
     private String administrator;
 
-    /** Timestamp of the movement. */
+    /** Timestamp of the movement (stock_movements.create_ts). */
     private LocalDateTime timestamp;
 
-    /** Order reference where applicable (e.g., order ID for ORDER_DEDUCTION/CANCELLATION). */
+    /** Order reference string for display. */
     private String orderReference;
 
-    // Default constructor
     public K2639217_StockMovement() {
-        this.movementId = 0;
-        this.productId = 0;
-        this.productCode = "";
-        this.productName = "";
-        this.categoryCode = "";
         this.movementType = MovementType.INITIAL_STOCK;
-        this.previousQuantity = 0;
-        this.quantityChange = 0;
-        this.newQuantity = 0;
-        this.reason = "";
-        this.administrator = "";
         this.timestamp = LocalDateTime.now();
-        this.orderReference = "";
     }
 
-    // Full constructor
     public K2639217_StockMovement(long movementId, long productId, String productCode,
                                    String productName, String categoryCode, MovementType movementType,
                                    int previousQuantity, int quantityChange, int newQuantity,
@@ -93,6 +85,7 @@ public class K2639217_StockMovement {
         this.movementType = movementType;
         this.previousQuantity = previousQuantity;
         this.quantityChange = quantityChange;
+        this.quantity = Math.abs(quantityChange);
         this.newQuantity = newQuantity;
         this.reason = reason;
         this.administrator = administrator;
@@ -100,7 +93,6 @@ public class K2639217_StockMovement {
         this.orderReference = orderReference;
     }
 
-    // Getters and Setters
     public long getMovementId() {
         return movementId;
     }
@@ -163,6 +155,15 @@ public class K2639217_StockMovement {
 
     public void setQuantityChange(int quantityChange) {
         this.quantityChange = quantityChange;
+        this.quantity = Math.abs(quantityChange);
+    }
+
+    public int getQuantity() {
+        return quantity > 0 ? quantity : Math.abs(quantityChange);
+    }
+
+    public void setQuantity(int quantity) {
+        this.quantity = Math.abs(quantity);
     }
 
     public int getNewQuantity() {
@@ -179,6 +180,22 @@ public class K2639217_StockMovement {
 
     public void setReason(String reason) {
         this.reason = reason;
+    }
+
+    public Long getRelatedOrderId() {
+        return relatedOrderId;
+    }
+
+    public void setRelatedOrderId(Long relatedOrderId) {
+        this.relatedOrderId = relatedOrderId;
+    }
+
+    public Long getResponsibleUserId() {
+        return responsibleUserId;
+    }
+
+    public void setResponsibleUserId(Long responsibleUserId) {
+        this.responsibleUserId = responsibleUserId;
     }
 
     public String getAdministrator() {
@@ -220,20 +237,9 @@ public class K2639217_StockMovement {
 
     @Override
     public String toString() {
-        return "K2639217_StockMovement{" +
-                "movementId=" + movementId +
-                ", productId=" + productId +
-                ", productCode='" + productCode + '\'' +
-                ", productName='" + productName + '\'' +
-                ", categoryCode='" + categoryCode + '\'' +
-                ", movementType=" + movementType +
-                ", previousQuantity=" + previousQuantity +
-                ", quantityChange=" + quantityChange +
-                ", newQuantity=" + newQuantity +
-                ", reason='" + reason + '\'' +
-                ", administrator='" + administrator + '\'' +
-                ", timestamp=" + timestamp +
-                ", orderReference='" + orderReference + '\'' +
-                '}';
+        return "K2639217_StockMovement{movementId=" + movementId + ", productId=" + productId
+                + ", movementType=" + movementType + ", previousQuantity=" + previousQuantity
+                + ", quantityChange=" + quantityChange + ", newQuantity=" + newQuantity
+                + ", timestamp=" + timestamp + "}";
     }
 }

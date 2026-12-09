@@ -1,62 +1,39 @@
 package com.freshmart.gui;
 
-import com.freshmart.model.K2639217_Product;
 import com.freshmart.model.K2639217_Category;
-import com.freshmart.model.K2639217_Customer;
+import com.freshmart.model.K2639217_Product;
 import com.freshmart.repository.K2639217_ProductRepository;
-import com.freshmart.service.K2639217_ProductService;
 import com.freshmart.service.K2639217_AuthService;
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
-import java.awt.event.*;
+import com.freshmart.service.K2639217_ProductService;
+
 import javax.swing.*;
-import javax.swing.table.*;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableRowSorter;
+import java.awt.*;
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Product Management panel for the administrator interface.
- * Provides product table display, search/filter, and CRUD operations.
- * 
- * @author Student K2639217
- * @version 1.0.0
+ * Connects all search, filter, create, edit, soft-delete, and restore operations
+ * to {@link K2639217_ProductService} via SwingWorker.
  */
 public class K2639217_ProductPanel extends JPanel {
 
-    // UI Components
-    private JTable productTable;
-    private DefaultTableModel tableModel;
-    private TableRowSorter<DefaultTableModel> sorter;
+    private static final Color PRIMARY_GREEN = new Color(0x16804B);
+    private static final Color DARK_GREEN = new Color(0x12653B);
+    private static final Font UI_FONT = new Font("Segoe UI", Font.PLAIN, 13);
 
-    // Service components
     private final K2639217_ProductService productService;
     private final K2639217_ProductRepository productRepository;
     private final K2639217_AuthService authService;
 
-    // Product form components (reusable)
-    private JTextField productCodeField;
-    private JTextField productNameField;
-    private JComboBox<String> categoryCombo;
-    private JTextField unitPriceField;
-    private JTextField stockQuantityField;
-    private JTextField lowStockThresholdField;
-    private JTextField descriptionField;
-    private JTextField unitOfMeasureField;
-    private JButton addProductBtn;
-    private JButton editProductBtn;
-    private JButton removeProductBtn;
-    private JButton restoreProductBtn;
-    private JButton refreshBtn;
+    private JTable productTable;
+    private DefaultTableModel tableModel;
     private JTextField searchField;
     private JComboBox<String> categoryFilterCombo;
     private JComboBox<String> stockFilterCombo;
+    private JCheckBox includeInactiveCheck;
 
     public K2639217_ProductPanel(
             K2639217_ProductRepository productRepository,
@@ -66,704 +43,467 @@ public class K2639217_ProductPanel extends JPanel {
         this.productService = productService;
         this.authService = authService;
 
-        // Initialize UI components
+        setLayout(new BorderLayout(0, 8));
+        setBackground(Color.WHITE);
         initComponents();
+        loadProducts();
     }
 
     private void initComponents() {
-        setLayout(new BorderLayout(0, 0));
+        JPanel toolbarPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 8));
+        toolbarPanel.setBackground(new Color(0xF3F4F6));
 
-        // Toolbar panel
-        JPanel toolbarPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        toolbarPanel.setBackground(new java.awt.Color(240, 240, 240));
+        searchField = new JTextField(18);
+        searchField.setFont(UI_FONT);
+        searchField.addActionListener(e -> loadProducts());
 
-        // Search field
-        searchField = new JTextField(20);
-        searchField.addActionListener(e -> performSearch());
+        JButton searchBtn = new JButton("Search");
+        searchBtn.setFont(UI_FONT);
+        searchBtn.addActionListener(e -> loadProducts());
 
-        // Category filter
-        categoryFilterCombo = new JComboBox<>();
-        categoryFilterCombo.addItem(null);
-        categoryFilterCombo.addItem("VEG");
-        categoryFilterCombo.addItem("FRT");
-        categoryFilterCombo.addItem("DRY");
-        categoryFilterCombo.addItem("HHE");
-        categoryFilterCombo.addActionListener(e -> performFilter());
+        categoryFilterCombo = new JComboBox<>(new String[]{"All", "VEG", "FRT", "DRY", "HHE"});
+        categoryFilterCombo.addActionListener(e -> loadProducts());
 
-        // Stock status filter
-        stockFilterCombo = new JComboBox<>();
-        stockFilterCombo.addItem(null);
-        stockFilterCombo.addItem("In Stock");
-        stockFilterCombo.addItem("Low Stock");
-        stockFilterCombo.addItem("Out of Stock");
-        stockFilterCombo.addActionListener(e -> performFilter());
+        stockFilterCombo = new JComboBox<>(new String[]{"All", "In Stock", "Low Stock", "Out of Stock"});
+        stockFilterCombo.addActionListener(e -> loadProducts());
 
-        // Refresh button
-        refreshBtn = new JButton("Refresh");
+        includeInactiveCheck = new JCheckBox("Include Inactive");
+        includeInactiveCheck.setBackground(new Color(0xF3F4F6));
+        includeInactiveCheck.addActionListener(e -> loadProducts());
+
+        JButton refreshBtn = new JButton("Refresh");
+        refreshBtn.setFont(UI_FONT);
+        refreshBtn.setBackground(DARK_GREEN);
+        refreshBtn.setForeground(Color.WHITE);
+        refreshBtn.setFocusPainted(false);
         refreshBtn.addActionListener(e -> loadProducts());
 
-        toolbarPanel.add(new JLabel("Search:"));
+        toolbarPanel.add(new JLabel("Search (Name / Code):"));
         toolbarPanel.add(searchField);
+        toolbarPanel.add(searchBtn);
         toolbarPanel.add(new JLabel("Category:"));
         toolbarPanel.add(categoryFilterCombo);
-        toolbarPanel.add(new JLabel("Stock:"));
+        toolbarPanel.add(new JLabel("Stock Status:"));
         toolbarPanel.add(stockFilterCombo);
+        toolbarPanel.add(includeInactiveCheck);
         toolbarPanel.add(refreshBtn);
 
-        // Table panel
         tableModel = new DefaultTableModel(
-                new Object[][] {},
-                new String[] {
-                    "Product Code", "Product Name", "Category", "Unit Price",
-                    "Stock Qty", "Stock Status", "Active"
-                }
-        ) {
+                new String[]{"Product Code", "Product Name", "Category", "Unit Price (LKR)",
+                        "Stock Qty", "Stock Status", "Active"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
         };
         productTable = new JTable(tableModel);
-        sorter = new TableRowSorter<>(tableModel);
-        productTable.setRowSorter(sorter);
+        productTable.setFont(UI_FONT);
+        productTable.setRowHeight(25);
+        productTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 13));
+        productTable.setRowSorter(new TableRowSorter<>(tableModel));
+        productTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 
-        JScrollPane tableScroll = new JScrollPane(productTable);
+        JPanel tableWrapper = new JPanel(new BorderLayout());
+        tableWrapper.setBackground(Color.WHITE);
+        tableWrapper.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+        tableWrapper.add(new JScrollPane(productTable), BorderLayout.CENTER);
 
-        // Button panel
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttonPanel.setBackground(new java.awt.Color(240, 240, 240));
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
+        buttonPanel.setBackground(Color.WHITE);
 
-        addProductBtn = new JButton("Add Product");
-        addProductBtn.addActionListener(e -> showAddProductForm());
+        JButton addBtn = styledActionButton("Add Product", PRIMARY_GREEN);
+        addBtn.addActionListener(e -> showAddProductForm());
 
-        editProductBtn = new JButton("Edit Product");
-        editProductBtn.addActionListener(e -> showEditProductForm());
+        JButton editBtn = styledActionButton("Edit Product", DARK_GREEN);
+        editBtn.addActionListener(e -> showEditProductForm());
 
-        removeProductBtn = new JButton("Remove Product");
-        removeProductBtn.addActionListener(e -> softDeleteProduct());
+        JButton removeBtn = styledActionButton("Remove Product", new Color(0xDC2626));
+        removeBtn.addActionListener(e -> softDeleteSelectedProduct());
 
-        restoreProductBtn = new JButton("Restore Product");
-        restoreProductBtn.addActionListener(e -> restoreProduct());
+        JButton restoreBtn = styledActionButton("Restore Product", new Color(0x2563EB));
+        restoreBtn.addActionListener(e -> restoreSelectedProduct());
 
-        buttonPanel.add(addProductBtn);
-        buttonPanel.add(editProductBtn);
-        buttonPanel.add(removeProductBtn);
-        buttonPanel.add(restoreProductBtn);
+        buttonPanel.add(addBtn);
+        buttonPanel.add(editBtn);
+        buttonPanel.add(removeBtn);
+        buttonPanel.add(restoreBtn);
 
-        // Add all panels
         add(toolbarPanel, BorderLayout.NORTH);
-        add(tableScroll, BorderLayout.CENTER);
+        add(tableWrapper, BorderLayout.CENTER);
         add(buttonPanel, BorderLayout.SOUTH);
-
-        // Load initial products
-        loadProducts();
     }
 
-    /**
-     * Load all products from the database and refresh the table.
-     */
-    private void loadProducts() {
-        try {
-            java.util.List<K2639217_Product> products = productService.listProducts(null, null, null, true); // All active products
-            tableModel.setRowCount(0);
-            for (K2639217_Product product : products) {
-                Object[] row = {
-                    product.getProductCode(),
-                    product.getProductName(),
-                    product.getCategory() != null ? product.getCategory().getCategoryName() : "N/A",
-                    product.getUnitPrice(),
-                    product.getStockQuantity(),
-                    product.getStockStatus(),
-                    product.isActive() ? "Yes" : "No"
-                };
-                tableModel.addRow(row);
+    public void loadProducts() {
+        String cat = (String) categoryFilterCombo.getSelectedItem();
+        String categoryFilter = (cat == null || "All".equals(cat)) ? null : cat;
+        String stock = (String) stockFilterCombo.getSelectedItem();
+        String stockFilter = (stock == null || "All".equals(stock)) ? null : stock;
+        String search = searchField.getText().trim();
+        boolean activeOnly = !includeInactiveCheck.isSelected();
+
+        new SwingWorker<List<K2639217_Product>, Void>() {
+            @Override
+            protected List<K2639217_Product> doInBackground() throws Exception {
+                return productService.listProducts(categoryFilter, stockFilter,
+                        search.isEmpty() ? null : search, activeOnly);
             }
-            // Update column widths after data is loaded
-            productTable.revalidate();
-            productTable.repaint();
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Failed to load products: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-        }
+
+            @Override
+            protected void done() {
+                try {
+                    List<K2639217_Product> products = get();
+                    tableModel.setRowCount(0);
+                    for (K2639217_Product p : products) {
+                        tableModel.addRow(new Object[]{
+                                p.getProductCode(),
+                                p.getProductName(),
+                                p.getCategory() != null ? p.getCategory().getCategoryName() : "N/A",
+                                p.getUnitPrice(),
+                                p.getStockQuantity(),
+                                p.computeEffectiveStockStatus(),
+                                p.isActive() ? "Yes" : "No"
+                        });
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(K2639217_ProductPanel.this,
+                            "Failed to load products: " + unwrapMessage(ex),
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
-    /**
-     * Perform search based on search field text.
-     * Supports case-insensitive partial product name search,
-     * exact product code search, and combined filters.
-     */
-    private void performSearch() {
-        String searchTerm = searchField.getText().trim();
-        if (searchTerm.isEmpty()) {
-            // Empty search - apply filters only
-            performFilter();
-            return;
-        }
-
-        try {
-            // Try exact product code match first (case-insensitive)
-            java.util.List<K2639217_Product> products = productService.searchByCode(null, searchTerm);
-
-            // If no exact code match, do case-insensitive name search
-            if (products.isEmpty()) {
-                products = productService.searchByName(null, searchTerm);
-            }
-
-            tableModel.setRowCount(0);
-            for (K2639217_Product product : products) {
-                Object[] row = {
-                    product.getProductCode(),
-                    product.getProductName(),
-                    product.getCategory() != null ? product.getCategory().getCategoryName() : "N/A",
-                    product.getUnitPrice(),
-                    product.getStockQuantity(),
-                    product.getStockStatus(),
-                    product.isActive() ? "Yes" : "No"
-                };
-                tableModel.addRow(row);
-            }
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Failed to search products: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    /**
-     * Perform filtering based on category and stock filters.
-     * Also applies search term if present.
-     */
-    private void performFilter() {
-        String searchTerm = searchField.getText().trim();
-        String categoryCode = (String) categoryFilterCombo.getSelectedItem();
-        String stockStatus = (String) stockFilterCombo.getSelectedItem();
-
-        try {
-            java.util.List<K2639217_Product> products;
-
-            if (!searchTerm.isEmpty()) {
-                // Search within filtered results
-                products = productService.listProducts(categoryCode, stockStatus, searchTerm, true);
-            } else {
-                products = productService.listProducts(categoryCode, stockStatus, null, true);
-            }
-
-            tableModel.setRowCount(0);
-            for (K2639217_Product product : products) {
-                Object[] row = {
-                    product.getProductCode(),
-                    product.getProductName(),
-                    product.getCategory() != null ? product.getCategory().getCategoryName() : "N/A",
-                    product.getUnitPrice(),
-                    product.getStockQuantity(),
-                    product.getStockStatus(),
-                    product.isActive() ? "Yes" : "No"
-                };
-                tableModel.addRow(row);
-            }
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Failed to filter products: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    /**
-     * Show add product form dialog.
-     */
     private void showAddProductForm() {
-        JDialog formDialog = new JDialog((JFrame) getTopLevelAncestor(), "Add Product", true);
-        formDialog.setLayout(new BorderLayout());
-        formDialog.setSize(500, 600);
-        formDialog.setLocationRelativeTo(this);
-        formDialog.setResizable(false);
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner, "Add New Product", Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setSize(480, 460);
+        dialog.setLocationRelativeTo(this);
+        dialog.setLayout(new BorderLayout());
 
-        // Product form panel
-        JPanel formPanel = new JPanel(new GridBagLayout());
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setBackground(Color.WHITE);
+        form.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5);
+        gbc.insets = new Insets(6, 6, 6, 6);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        // Product code (auto-generated, read-only)
-        productCodeField = new JTextField(20);
-        productCodeField.setEditable(false);
-        productCodeField.setText("AUTO-GEN");
+        JTextField codeField = new JTextField(20);
+        JTextField nameField = new JTextField(20);
+        JComboBox<String> catCombo = new JComboBox<>(new String[]{"VEG", "FRT", "DRY", "HHE"});
+        JTextField priceField = new JTextField(20);
+        JTextField stockField = new JTextField("0", 20);
+        JTextField thresholdField = new JTextField("10", 20);
+        JComboBox<String> unitCombo = new JComboBox<>(
+                new String[]{"KG", "PIECE", "LITRE", "PACKET", "BOTTLE", "BOX", "GRAM"});
+        JTextField descField = new JTextField(20);
 
-        // Product name
-        productNameField = new JTextField(20);
+        addRow(form, gbc, 0, "Product Code (blank = auto):", codeField);
+        addRow(form, gbc, 1, "Product Name:", nameField);
+        addRow(form, gbc, 2, "Category:", catCombo);
+        addRow(form, gbc, 3, "Unit Price (LKR):", priceField);
+        addRow(form, gbc, 4, "Initial Stock Qty:", stockField);
+        addRow(form, gbc, 5, "Low-Stock Threshold:", thresholdField);
+        addRow(form, gbc, 6, "Unit of Measurement:", unitCombo);
+        addRow(form, gbc, 7, "Description (optional):", descField);
 
-        // Category
-        categoryCombo = new JComboBox<>();
-        categoryCombo.addItem("VEG - Vegetables");
-        categoryCombo.addItem("FRT - Fruits");
-        categoryCombo.addItem("DRY - Dairy");
-        categoryCombo.addItem("HHE - Household Essentials");
+        JButton saveBtn = styledActionButton("Create Product", PRIMARY_GREEN);
+        saveBtn.addActionListener(e -> {
+            BigDecimal price;
+            int qty;
+            int threshold;
+            try {
+                price = new BigDecimal(priceField.getText().trim());
+                qty = Integer.parseInt(stockField.getText().trim());
+                threshold = Integer.parseInt(thresholdField.getText().trim());
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(dialog, "Enter valid numeric values for price, stock, and threshold.",
+                        "Validation Error", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
 
-        // Unit price
-        unitPriceField = new JTextField(20);
-
-        // Stock quantity
-        stockQuantityField = new JTextField(20);
-
-        // Low-stock threshold
-        lowStockThresholdField = new JTextField("10"); // default
-
-        // Description
-        descriptionField = new JTextField(20);
-
-        // Unit of measure
-        unitOfMeasureField = new JTextField(20);
-        unitOfMeasureField.setText("PIECE");
-
-        // Form layout
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        formPanel.add(new JLabel("Product Code:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(productCodeField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 1;
-        formPanel.add(new JLabel("Product Name:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(productNameField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 2;
-        formPanel.add(new JLabel("Category:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(categoryCombo, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 3;
-        formPanel.add(new JLabel("Unit Price (LKR):"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(unitPriceField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 4;
-        formPanel.add(new JLabel("Stock Qty:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(stockQuantityField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 5;
-        formPanel.add(new JLabel("Low-stock Threshold:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(lowStockThresholdField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 6;
-        formPanel.add(new JLabel("Description:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(descriptionField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 7;
-        formPanel.add(new JLabel("Unit of Measure:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(unitOfMeasureField, gbc);
-
-        // Buttons
-        JPanel buttonPane = new JPanel();
-        JButton saveBtn = new JButton("Save Product");
-        saveBtn.addActionListener(e -> saveProduct(formDialog));
-        JButton cancelBtn = new JButton("Cancel");
-        cancelBtn.addActionListener(e -> formDialog.dispose());
-
-        buttonPane.add(saveBtn);
-        buttonPane.add(cancelBtn);
-
-        gbc.gridx = 0; gbc.gridy = 8; gbc.gridwidth = 2;
-        formPanel.add(buttonPane, gbc);
-
-        formDialog.add(formPanel, BorderLayout.CENTER);
-        formDialog.setVisible(true);
-    }
-
-    /**
-     * Save the product form data.
-     */
-    private void saveProduct(JDialog formDialog) {
-        try {
-            // Create product object
             K2639217_Product product = new K2639217_Product();
+            String code = codeField.getText().trim();
+            if (!code.isEmpty()) {
+                product.setProductCode(code.toUpperCase());
+            }
+            product.setProductName(nameField.getText().trim());
+            product.setCategory(K2639217_Category.fromCodePrefix((String) catCombo.getSelectedItem()));
+            product.setUnitPrice(price);
+            product.setStockQuantity(qty);
+            product.setLowStockThreshold(threshold);
+            product.setUnitOfMeasure((String) unitCombo.getSelectedItem());
+            product.setDescription(descField.getText().trim());
 
-            // Set product code (auto-generated)
-            product.setProductCode(productCodeField.getText().trim());
-
-            // Set product name
-            product.setProductName(productNameField.getText().trim());
-
-            // Set category based on selection
-            String selectedCategory = (String) categoryCombo.getSelectedItem();
-            if (selectedCategory != null) {
-                String codePrefix = selectedCategory.split(" - ")[0];
-                K2639217_Category cat = K2639217_Category.fromCodePrefix(codePrefix);
-                if (cat != null) {
-                    product.setCategory(cat);
+            saveBtn.setEnabled(false);
+            new SwingWorker<K2639217_Product, Void>() {
+                @Override
+                protected K2639217_Product doInBackground() throws Exception {
+                    return productService.addProduct(product);
                 }
-            }
 
-            // Set unit price
-            String priceText = unitPriceField.getText().trim();
-            if (priceText.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Unit price is required.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
-            product.setUnitPrice(new BigDecimal(priceText));
+                @Override
+                protected void done() {
+                    saveBtn.setEnabled(true);
+                    try {
+                        K2639217_Product created = get();
+                        JOptionPane.showMessageDialog(dialog,
+                                "Product created: " + created.getProductCode(),
+                                "Success", JOptionPane.INFORMATION_MESSAGE);
+                        dialog.dispose();
+                        loadProducts();
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(dialog,
+                                "Failed to create product: " + unwrapMessage(ex),
+                                "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
 
-            // Set stock quantity
-            String stockText = stockQuantityField.getText().trim();
-            if (stockText.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Stock quantity is required.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
-            product.setStockQuantity(Integer.parseInt(stockText));
+        JButton cancelBtn = new JButton("Cancel");
+        cancelBtn.addActionListener(e -> dialog.dispose());
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        btns.setBackground(Color.WHITE);
+        btns.add(saveBtn);
+        btns.add(cancelBtn);
 
-            // Set low-stock threshold
-            String thresholdText = lowStockThresholdField.getText().trim();
-            if (thresholdText.isEmpty()) {
-                product.setLowStockThreshold(10); // default
-            } else {
-                product.setLowStockThreshold(Integer.parseInt(thresholdText));
-            }
-
-            // Set description
-            product.setDescription(descriptionField.getText().trim());
-
-            // Set unit of measure
-            String unit = unitOfMeasureField.getText().trim().toUpperCase();
-            if (unit.isEmpty()) {
-                unit = "PIECE";
-            }
-            product.setUnitOfMeasure(unit);
-
-            // Validate and add product
-            K2639217_Product addedProduct = productService.addProduct(null, product);
-            if (addedProduct != null) {
-                JOptionPane.showMessageDialog(this,
-                        "Product added successfully: " + addedProduct.getProductCode(),
-                        "Success", JOptionPane.INFORMATION_MESSAGE);
-                loadProducts();
-                formDialog.dispose();
-            } else {
-                JOptionPane.showMessageDialog(this,
-                        "Failed to add product. Please check the validation errors.",
-                        "Error", JOptionPane.ERROR_MESSAGE);
-            }
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Error saving product: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-        }
+        dialog.add(form, BorderLayout.CENTER);
+        dialog.add(btns, BorderLayout.SOUTH);
+        dialog.setVisible(true);
     }
 
-    /**
-     * Show edit product form dialog.
-     */
     private void showEditProductForm() {
-        int selectedRow = productTable.getSelectedRow();
-        if (selectedRow < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a product to edit.", "Warning", JOptionPane.WARNING_MESSAGE);
+        String code = getSelectedProductCode();
+        if (code == null) {
             return;
         }
+        new SwingWorker<K2639217_Product, Void>() {
+            @Override
+            protected K2639217_Product doInBackground() throws Exception {
+                return productService.findByCode(code);
+            }
 
-        // Get product code from selected row
-        String productCode = (String) tableModel.getValueAt(selectedRow, 0);
-
-        // Find the product in the database
-        K2639217_Product product;
-        try {
-            product = productRepository.findByCode(null, productCode);
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Failed to find product: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        if (product == null) {
-            JOptionPane.showMessageDialog(this,
-                    "Product not found with code: " + productCode,
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        JDialog formDialog = new JDialog((JFrame) getTopLevelAncestor(), "Edit Product", true);
-        formDialog.setLayout(new BorderLayout());
-        formDialog.setSize(500, 600);
-        formDialog.setLocationRelativeTo(this);
-        formDialog.setResizable(false);
-
-        // Product form panel
-        JPanel formPanel = new JPanel(new GridBagLayout());
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5);
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-
-        // Product code (read-only, immutable)
-        productCodeField = new JTextField(product.getProductCode());
-        productCodeField.setEditable(false);
-
-        // Product name
-        productNameField = new JTextField(product.getProductName());
-
-        // Category
-        categoryCombo = new JComboBox<>();
-        categoryCombo.addItem(product.getCategory().getCodePrefix() + " - " + product.getCategory().getCategoryName());
-        categoryCombo.addItem("VEG - Vegetables");
-        categoryCombo.addItem("FRT - Fruits");
-        categoryCombo.addItem("DRY - Dairy");
-        categoryCombo.addItem("HHE - Household Essentials");
-
-        // Unit price
-        unitPriceField = new JTextField(String.valueOf(product.getUnitPrice()));
-
-        // Stock quantity
-        stockQuantityField = new JTextField(String.valueOf(product.getStockQuantity()));
-
-        // Low-stock threshold
-        lowStockThresholdField = new JTextField(String.valueOf(product.getLowStockThreshold()));
-
-        // Description
-        descriptionField = new JTextField(product.getDescription());
-
-        // Unit of measure
-        unitOfMeasureField = new JTextField(product.getUnitOfMeasure());
-
-        // Form layout
-        gbc.gridx = 0; gbc.gridy = 0;
-        formPanel.add(new JLabel("Product Code:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(productCodeField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 1;
-        formPanel.add(new JLabel("Product Name:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(productNameField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 2;
-        formPanel.add(new JLabel("Category:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(categoryCombo, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 3;
-        formPanel.add(new JLabel("Unit Price (LKR):"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(unitPriceField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 4;
-        formPanel.add(new JLabel("Stock Qty:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(stockQuantityField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 5;
-        formPanel.add(new JLabel("Low-stock Threshold:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(lowStockThresholdField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 6;
-        formPanel.add(new JLabel("Description:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(descriptionField, gbc);
-
-        gbc.gridx = 0; gbc.gridy = 7;
-        formPanel.add(new JLabel("Unit of Measure:"), gbc);
-        gbc.gridx = 1;
-        formPanel.add(unitOfMeasureField, gbc);
-
-        // Buttons
-        JPanel buttonPane = new JPanel();
-        JButton saveBtn = new JButton("Update Product");
-        saveBtn.addActionListener(e -> updateProduct(formDialog));
-        JButton cancelBtn = new JButton("Cancel");
-        cancelBtn.addActionListener(e -> formDialog.dispose());
-
-        buttonPane.add(saveBtn);
-        buttonPane.add(cancelBtn);
-
-        gbc.gridx = 0; gbc.gridy = 8; gbc.gridwidth = 2;
-        formPanel.add(buttonPane, gbc);
-
-        formDialog.add(formPanel, BorderLayout.CENTER);
-        formDialog.setVisible(true);
-    }
-
-    /**
-     * Update the product with form data.
-     */
-    private void updateProduct(JDialog formDialog) {
-        try {
-            // Get product code from the selected row
-            String productCode = (String) tableModel.getValueAt(productTable.getSelectedRow(), 0);
-
-            // Create product object
-            K2639217_Product product = new K2639217_Product();
-
-            // Set product code (immutable - must match existing)
-            product.setProductCode(productCode);
-
-            // Set product name
-            product.setProductName(productNameField.getText().trim());
-
-            // Set category based on selection
-            String selectedCategory = (String) categoryCombo.getSelectedItem();
-            if (selectedCategory != null && selectedCategory.contains(" - ")) {
-                String codePrefix = selectedCategory.split(" - ")[0];
-                K2639217_Category cat = K2639217_Category.fromCodePrefix(codePrefix);
-                if (cat != null) {
-                    product.setCategory(cat);
+            @Override
+            protected void done() {
+                try {
+                    K2639217_Product existing = get();
+                    if (existing == null) {
+                        JOptionPane.showMessageDialog(K2639217_ProductPanel.this,
+                                "Product not found: " + code, "Error", JOptionPane.ERROR_MESSAGE);
+                        return;
+                    }
+                    openEditDialog(existing);
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(K2639217_ProductPanel.this,
+                            "Error loading product: " + unwrapMessage(ex),
+                            "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
-
-            // Set unit price
-            String priceText = unitPriceField.getText().trim();
-            if (priceText.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Unit price is required.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
-            product.setUnitPrice(new BigDecimal(priceText));
-
-            // Set stock quantity
-            String stockText = stockQuantityField.getText().trim();
-            if (stockText.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Stock quantity is required.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
-            product.setStockQuantity(Integer.parseInt(stockText));
-
-            // Set low-stock threshold
-            String thresholdText = lowStockThresholdField.getText().trim();
-            if (thresholdText.isEmpty()) {
-                product.setLowStockThreshold(10); // default
-            } else {
-                product.setLowStockThreshold(Integer.parseInt(thresholdText));
-            }
-
-            // Set description
-            product.setDescription(descriptionField.getText().trim());
-
-            // Set unit of measure
-            String unit = unitOfMeasureField.getText().trim().toUpperCase();
-            if (unit.isEmpty()) {
-                unit = "PIECE";
-            }
-            product.setUnitOfMeasure(unit);
-
-            // Validate and edit product
-            K2639217_Product updatedProduct = productService.editProduct(null, product);
-            if (updatedProduct != null) {
-                JOptionPane.showMessageDialog(this,
-                        "Product updated successfully: " + updatedProduct.getProductCode(),
-                        "Success", JOptionPane.INFORMATION_MESSAGE);
-                loadProducts();
-                formDialog.dispose();
-            } else {
-                JOptionPane.showMessageDialog(this,
-                        "Failed to update product. Code is immutable or name is a duplicate.",
-                        "Error", JOptionPane.ERROR_MESSAGE);
-            }
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Error updating product: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-        }
+        }.execute();
     }
 
-    /**
-     * Soft delete a product (mark as inactive).
-     */
-    private void softDeleteProduct() {
-        int selectedRow = productTable.getSelectedRow();
-        if (selectedRow < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a product to remove.", "Warning", JOptionPane.WARNING_MESSAGE);
+    private void openEditDialog(K2639217_Product existing) {
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner, "Edit Product - " + existing.getProductCode(),
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setSize(480, 440);
+        dialog.setLocationRelativeTo(this);
+        dialog.setLayout(new BorderLayout());
+
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setBackground(Color.WHITE);
+        form.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        JTextField codeField = new JTextField(existing.getProductCode(), 20);
+        codeField.setEditable(false);
+        JTextField nameField = new JTextField(existing.getProductName(), 20);
+        JComboBox<String> catCombo = new JComboBox<>(new String[]{"VEG", "FRT", "DRY", "HHE"});
+        if (existing.getCategory() != null) {
+            catCombo.setSelectedItem(existing.getCategory().getCodePrefix());
+        }
+        JTextField priceField = new JTextField(existing.getUnitPrice().toString(), 20);
+        JTextField stockReadOnly = new JTextField(
+                existing.getStockQuantity() + " (Use Inventory Management)", 20);
+        stockReadOnly.setEditable(false);
+        JTextField thresholdField = new JTextField(String.valueOf(existing.getLowStockThreshold()), 20);
+        JComboBox<String> unitCombo = new JComboBox<>(
+                new String[]{"KG", "PIECE", "LITRE", "PACKET", "BOTTLE", "BOX", "GRAM"});
+        if (existing.getUnitOfMeasure() != null) {
+            unitCombo.setSelectedItem(existing.getUnitOfMeasure().toUpperCase());
+        }
+        JTextField descField = new JTextField(
+                existing.getDescription() != null ? existing.getDescription() : "", 20);
+
+        addRow(form, gbc, 0, "Product Code (Immutable):", codeField);
+        addRow(form, gbc, 1, "Product Name:", nameField);
+        addRow(form, gbc, 2, "Category:", catCombo);
+        addRow(form, gbc, 3, "Unit Price (LKR):", priceField);
+        addRow(form, gbc, 4, "Stock Qty (Read-Only):", stockReadOnly);
+        addRow(form, gbc, 5, "Low-Stock Threshold:", thresholdField);
+        addRow(form, gbc, 6, "Unit of Measurement:", unitCombo);
+        addRow(form, gbc, 7, "Description:", descField);
+
+        JButton saveBtn = styledActionButton("Save Changes", PRIMARY_GREEN);
+        saveBtn.addActionListener(e -> {
+            BigDecimal price;
+            int threshold;
+            try {
+                price = new BigDecimal(priceField.getText().trim());
+                threshold = Integer.parseInt(thresholdField.getText().trim());
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(dialog, "Enter valid numeric values for price and threshold.",
+                        "Validation Error", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+
+            existing.setProductName(nameField.getText().trim());
+            existing.setCategory(K2639217_Category.fromCodePrefix((String) catCombo.getSelectedItem()));
+            existing.setUnitPrice(price);
+            existing.setLowStockThreshold(threshold);
+            existing.setUnitOfMeasure((String) unitCombo.getSelectedItem());
+            existing.setDescription(descField.getText().trim());
+
+            saveBtn.setEnabled(false);
+            new SwingWorker<K2639217_Product, Void>() {
+                @Override
+                protected K2639217_Product doInBackground() throws Exception {
+                    return productService.editProduct(existing);
+                }
+
+                @Override
+                protected void done() {
+                    saveBtn.setEnabled(true);
+                    try {
+                        get();
+                        JOptionPane.showMessageDialog(dialog, "Product updated successfully.",
+                                "Success", JOptionPane.INFORMATION_MESSAGE);
+                        dialog.dispose();
+                        loadProducts();
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(dialog,
+                                "Failed to update product: " + unwrapMessage(ex),
+                                "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+
+        JButton cancelBtn = new JButton("Cancel");
+        cancelBtn.addActionListener(e -> dialog.dispose());
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        btns.setBackground(Color.WHITE);
+        btns.add(saveBtn);
+        btns.add(cancelBtn);
+
+        dialog.add(form, BorderLayout.CENTER);
+        dialog.add(btns, BorderLayout.SOUTH);
+        dialog.setVisible(true);
+    }
+
+    private void softDeleteSelectedProduct() {
+        String code = getSelectedProductCode();
+        if (code == null) {
             return;
         }
-
-        // Get product code from selected row
-        String productCode = (String) tableModel.getValueAt(selectedRow, 0);
-
-        // Confirm before removal
         int confirm = JOptionPane.showConfirmDialog(this,
-                "Are you sure you want to remove product '" + productCode + "'?\n"
-                + "The product will be soft-deleted (inactive) and can be restored later.",
-                "Confirm Product Removal", JOptionPane.YES_NO_OPTION);
+                "Remove product '" + code + "'? It will be soft-deleted and hidden from customers.",
+                "Confirm Remove", JOptionPane.YES_NO_OPTION);
         if (confirm != JOptionPane.YES_OPTION) {
             return;
         }
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() throws Exception {
+                return productService.softDeleteProduct(code);
+            }
 
-        try {
-            productService.softDeleteProduct(null, productCode);
-            JOptionPane.showMessageDialog(this,
-                    "Product '" + productCode + "' has been soft-deleted.",
-                    "Success", JOptionPane.INFORMATION_MESSAGE);
-            loadProducts();
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Failed to remove product: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-        }
+            @Override
+            protected void done() {
+                try {
+                    if (Boolean.TRUE.equals(get())) {
+                        JOptionPane.showMessageDialog(K2639217_ProductPanel.this,
+                                "Product removed (soft-deleted).", "Success", JOptionPane.INFORMATION_MESSAGE);
+                        loadProducts();
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(K2639217_ProductPanel.this,
+                            "Failed to remove product: " + unwrapMessage(ex),
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
-    /**
-     * Restore a soft-deleted product (set active = true).
-     */
-    private void restoreProduct() {
-        int selectedRow = productTable.getSelectedRow();
-        if (selectedRow < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a product to restore.", "Warning", JOptionPane.WARNING_MESSAGE);
+    private void restoreSelectedProduct() {
+        String code = getSelectedProductCode();
+        if (code == null) {
             return;
         }
-
-        // Get product code from selected row
-        String productCode = (String) tableModel.getValueAt(selectedRow, 0);
-
-        // Check product exists and is currently inactive
-        K2639217_Product product;
-        try {
-            product = productRepository.findByCode(null, productCode);
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Failed to find product: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        if (product == null) {
-            JOptionPane.showMessageDialog(this,
-                    "Product not found with code: " + productCode,
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        if (product.isActive()) {
-            JOptionPane.showMessageDialog(this,
-                    "Product is not removed (already active).",
-                    "Product Already Active", JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
-
-        // Confirm before restoration
         int confirm = JOptionPane.showConfirmDialog(this,
-                "Are you sure you want to restore product '" + productCode + "'?",
-                "Confirm Product Restoration", JOptionPane.YES_NO_OPTION);
+                "Restore soft-deleted product '" + code + "'?",
+                "Confirm Restore", JOptionPane.YES_NO_OPTION);
         if (confirm != JOptionPane.YES_OPTION) {
             return;
         }
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() throws Exception {
+                return productService.restoreProduct(code);
+            }
 
-        try {
-            productRepository.restoreProduct(null, productCode);
-            JOptionPane.showMessageDialog(this,
-                    "Product '" + productCode + "' has been restored.",
-                    "Success", JOptionPane.INFORMATION_MESSAGE);
-            loadProducts();
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this,
-                    "Failed to restore product: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-        }
+            @Override
+            protected void done() {
+                try {
+                    if (Boolean.TRUE.equals(get())) {
+                        JOptionPane.showMessageDialog(K2639217_ProductPanel.this,
+                                "Product restored.", "Success", JOptionPane.INFORMATION_MESSAGE);
+                        loadProducts();
+                    } else {
+                        JOptionPane.showMessageDialog(K2639217_ProductPanel.this,
+                                "Product is already active or not found.", "Info", JOptionPane.INFORMATION_MESSAGE);
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(K2639217_ProductPanel.this,
+                            "Failed to restore product: " + unwrapMessage(ex),
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
-    /**
-     * Main method for standalone testing.
-     */
-    public static void main(String[] args) {
-        // Just for testing - would normally be added to the application frame
-        System.out.println("ProductPanel main - use within FreshMart application");
+    private String getSelectedProductCode() {
+        int viewRow = productTable.getSelectedRow();
+        if (viewRow < 0) {
+            JOptionPane.showMessageDialog(this, "Please select a product.",
+                    "Selection Required", JOptionPane.WARNING_MESSAGE);
+            return null;
+        }
+        int modelRow = productTable.convertRowIndexToModel(viewRow);
+        return (String) tableModel.getValueAt(modelRow, 0);
+    }
+
+    private static JButton styledActionButton(String text, Color bg) {
+        JButton btn = new JButton(text);
+        btn.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        btn.setBackground(bg);
+        btn.setForeground(Color.WHITE);
+        btn.setFocusPainted(false);
+        return btn;
+    }
+
+    private static void addRow(JPanel panel, GridBagConstraints gbc, int row, String label, JComponent field) {
+        gbc.gridx = 0;
+        gbc.gridy = row;
+        panel.add(new JLabel(label), gbc);
+        gbc.gridx = 1;
+        panel.add(field, gbc);
+    }
+
+    private static String unwrapMessage(Exception ex) {
+        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+        return cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
     }
 }

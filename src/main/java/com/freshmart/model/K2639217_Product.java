@@ -1,66 +1,68 @@
 package com.freshmart.model;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
  * Product domain model mapping to the {@code products} database table.
- * Encapsulates all product attributes with BigDecimal for monetary values.
- * 
- * @author Student K2639217
- * @version 1.0.0
+ * Supports immutable public product codes, BigDecimal pricing, soft deletion,
+ * and restrictive-only manual stock status overrides.
  */
 public class K2639217_Product {
 
-    /** Unique internal product identifier. */
+    public static final int DEFAULT_LOW_STOCK_THRESHOLD = 10;
+
+    /** Unique internal product identifier (products.id). */
     private long productId;
 
-    /** Unique public product code (e.g., VEG0001, FRT0002). */
+    /** Immutable public product code (products.code, e.g., VEG0001). */
     private String productCode;
 
-    /** Product name. */
+    /** Product name (products.name). */
     private String productName;
 
-    /** Product category. */
+    /** Product category (products.category_id -> categories). */
     private K2639217_Category category;
 
-    /** Unit price in LKR. */
+    /** Unit price in LKR (products.unit_price DECIMAL(12,2)). */
     private BigDecimal unitPrice;
 
-    /** Stock quantity. */
+    /** Current stock quantity (products.stock_quantity INT UNSIGNED). */
     private int stockQuantity;
 
-    /** Stock status (In Stock, Low Stock, Out of Stock). */
+    /** Stock status (products.stock_status ENUM('IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK')). */
     private String stockStatus;
 
-    /** Low-stock threshold. */
+    /** Configurable low-stock threshold (products.low_stock_threshold, default 10). */
     private int lowStockThreshold;
 
-    /** Unit of measurement. */
+    /** Persistent manual stock status override (products.manual_stock_status_override). */
+    private String manualStockStatusOverride;
+
+    /** Unit of measurement (products.unit_of_measurement). */
     private String unitOfMeasure;
 
-    /** Product description. */
+    /** Product description (products.description). */
     private String description;
 
-    /** Whether the product is active. */
-    private boolean active;
+    /** Soft deletion flag (products.soft_delete: false = active, true = soft-deleted). */
+    private boolean softDelete;
 
-    /** Created timestamp. */
+    /** Creation timestamp (products.create_ts). */
     private LocalDateTime createdAt;
 
-    /** Last updated timestamp. */
+    /** Last update timestamp (products.update_ts). */
     private LocalDateTime updatedAt;
 
-    // Default constructor
     public K2639217_Product() {
-        this.lowStockThreshold = 10; // default
-        this.active = true;
+        this.lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD;
+        this.softDelete = false;
         this.stockStatus = "Out of Stock";
         this.unitOfMeasure = "PIECE";
     }
 
-    // Full constructor
     public K2639217_Product(long productId, String productCode, String productName,
                             K2639217_Category category, BigDecimal unitPrice,
                             int stockQuantity, String stockStatus, int lowStockThreshold,
@@ -69,16 +71,15 @@ public class K2639217_Product {
         this.productCode = productCode;
         this.productName = productName;
         this.category = category;
-        this.unitPrice = unitPrice;
+        this.unitPrice = unitPrice != null ? unitPrice.setScale(2, RoundingMode.HALF_UP) : null;
         this.stockQuantity = stockQuantity;
         this.stockStatus = stockStatus;
         this.lowStockThreshold = lowStockThreshold;
         this.unitOfMeasure = unitOfMeasure;
         this.description = description;
-        this.active = active;
+        this.softDelete = !active;
     }
 
-    // Getters and Setters
     public long getProductId() {
         return productId;
     }
@@ -91,7 +92,12 @@ public class K2639217_Product {
         return productCode;
     }
 
+    /** Sets the public product code; immutable once a non-blank code is assigned. */
     public void setProductCode(String productCode) {
+        if (this.productCode != null && !this.productCode.isBlank()
+                && !Objects.equals(this.productCode, productCode)) {
+            throw new IllegalStateException("Product code is immutable once assigned.");
+        }
         this.productCode = productCode;
     }
 
@@ -124,6 +130,9 @@ public class K2639217_Product {
     }
 
     public void setStockQuantity(int stockQuantity) {
+        if (stockQuantity < 0) {
+            throw new IllegalArgumentException("Stock quantity must not be negative.");
+        }
         this.stockQuantity = stockQuantity;
     }
 
@@ -140,7 +149,18 @@ public class K2639217_Product {
     }
 
     public void setLowStockThreshold(int lowStockThreshold) {
+        if (lowStockThreshold < 0) {
+            throw new IllegalArgumentException("Low stock threshold must not be negative.");
+        }
         this.lowStockThreshold = lowStockThreshold;
+    }
+
+    public String getManualStockStatusOverride() {
+        return manualStockStatusOverride;
+    }
+
+    public void setManualStockStatusOverride(String manualStockStatusOverride) {
+        this.manualStockStatusOverride = manualStockStatusOverride;
     }
 
     public String getUnitOfMeasure() {
@@ -159,12 +179,22 @@ public class K2639217_Product {
         this.description = description;
     }
 
-    public boolean isActive() {
-        return active;
+    public boolean isSoftDelete() {
+        return softDelete;
     }
 
+    public void setSoftDelete(boolean softDelete) {
+        this.softDelete = softDelete;
+    }
+
+    /** Convenience inverse of {@link #isSoftDelete()}. */
+    public boolean isActive() {
+        return !softDelete;
+    }
+
+    /** Convenience inverse of {@link #setSoftDelete(boolean)}. */
     public void setActive(boolean active) {
-        this.active = active;
+        this.softDelete = !active;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -183,36 +213,90 @@ public class K2639217_Product {
         this.updatedAt = updatedAt;
     }
 
+    /**
+     * Computes effective display stock status ("In Stock", "Low Stock", "Out of Stock"),
+     * ensuring manual overrides can only make availability more restrictive.
+     */
+    public String computeEffectiveStockStatus() {
+        if (softDelete || stockQuantity <= 0) {
+            return "Out of Stock";
+        }
+        int naturalRank = stockQuantity <= lowStockThreshold ? 1 : 2;
+        int effectiveRank = naturalRank;
+        if (manualStockStatusOverride != null && !manualStockStatusOverride.isBlank()) {
+            int overrideRank = statusRank(manualStockStatusOverride);
+            if (overrideRank >= 0) {
+                effectiveRank = Math.min(naturalRank, overrideRank);
+            }
+        }
+        return rankToDisplay(effectiveRank);
+    }
+
+    /** Converts a display or enum stock status string to the DB ENUM value ('IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK'). */
+    public static String toDbStockStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return "OUT_OF_STOCK";
+        }
+        String normalized = status.trim().toUpperCase().replace(' ', '_');
+        switch (normalized) {
+            case "IN_STOCK": return "IN_STOCK";
+            case "LOW_STOCK": return "LOW_STOCK";
+            default: return "OUT_OF_STOCK";
+        }
+    }
+
+    /** Converts a DB ENUM stock status value to display text ('In Stock', 'Low Stock', 'Out of Stock'). */
+    public static String fromDbStockStatus(String dbStatus) {
+        if (dbStatus == null || dbStatus.isBlank()) {
+            return "Out of Stock";
+        }
+        switch (dbStatus.trim().toUpperCase()) {
+            case "IN_STOCK": return "In Stock";
+            case "LOW_STOCK": return "Low Stock";
+            default: return "Out of Stock";
+        }
+    }
+
+    private static int statusRank(String status) {
+        String normalized = status.trim().toUpperCase().replace(' ', '_');
+        switch (normalized) {
+            case "OUT_OF_STOCK": return 0;
+            case "LOW_STOCK": return 1;
+            case "IN_STOCK": return 2;
+            default: return -1;
+        }
+    }
+
+    private static String rankToDisplay(int rank) {
+        switch (rank) {
+            case 2: return "In Stock";
+            case 1: return "Low Stock";
+            default: return "Out of Stock";
+        }
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         K2639217_Product product = (K2639217_Product) o;
-        return productId == product.productId && active == product.active &&
-                Objects.equals(productCode, product.productCode) &&
-                Objects.equals(productName, product.productName) &&
-                Objects.equals(description, product.description);
+        return productId == product.productId
+                && softDelete == product.softDelete
+                && Objects.equals(productCode, product.productCode)
+                && Objects.equals(productName, product.productName)
+                && Objects.equals(description, product.description);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(productId, productCode, productName, active);
+        return Objects.hash(productId, productCode, productName, softDelete);
     }
 
     @Override
     public String toString() {
-        return "K2639217_Product{" +
-                "productId=" + productId +
-                ", productCode='" + productCode + '\'' +
-                ", productName='" + productName + '\'' +
-                ", category=" + category +
-                ", unitPrice=" + unitPrice +
-                ", stockQuantity=" + stockQuantity +
-                ", stockStatus='" + stockStatus + '\'' +
-                ", lowStockThreshold=" + lowStockThreshold +
-                ", unitOfMeasure='" + unitOfMeasure + '\'' +
-                ", description='" + description + '\'' +
-                ", active=" + active +
-                '}';
+        return "K2639217_Product{productId=" + productId + ", productCode='" + productCode + "'"
+                + ", productName='" + productName + "', unitPrice=" + unitPrice
+                + ", stockQuantity=" + stockQuantity + ", stockStatus='" + stockStatus + "'"
+                + ", active=" + isActive() + "}";
     }
 }

@@ -2,64 +2,45 @@ package com.freshmart.gui;
 
 import com.freshmart.model.K2639217_Product;
 import com.freshmart.model.K2639217_StockMovement;
-import com.freshmart.model.K2639217_Category;
 import com.freshmart.repository.K2639217_ProductRepository;
-import com.freshmart.repository.K2639217_InventoryRepository;
-import com.freshmart.service.K2639217_ProductService;
-import com.freshmart.service.K2639217_InventoryService;
 import com.freshmart.service.K2639217_AuthService;
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
-import java.awt.event.*;
+import com.freshmart.service.K2639217_InventoryService;
+import com.freshmart.service.K2639217_ProductService;
+
 import javax.swing.*;
-import javax.swing.table.*;
-import java.math.BigDecimal;
-import java.sql.SQLException;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableRowSorter;
+import java.awt.*;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 
 /**
  * Inventory Management panel for the administrator interface.
- * Provides stock management operations: Stock In, Stock Out, Adjust Stock,
- * threshold updates, manual overrides, and movement history.
- *
- * @author Student K2639217
- * @version 1.0.0
+ * Uses {@link K2639217_InventoryService} and {@link SwingWorker} for all operations.
  */
 public class K2639217_InventoryPanel extends JPanel {
 
-    // UI Components
-    private JTable inventoryTable;
-    private DefaultTableModel tableModel;
-    private TableRowSorter<DefaultTableModel> sorter;
+    private static final Color PRIMARY_GREEN = new Color(0x16804B);
+    private static final Color DARK_GREEN = new Color(0x12653B);
+    private static final Font UI_FONT = new Font("Segoe UI", Font.PLAIN, 13);
 
-    // Service components
     private final K2639217_InventoryService inventoryService;
     private final K2639217_ProductRepository productRepository;
     private final K2639217_ProductService productService;
     private final K2639217_AuthService authService;
 
-    // Inventory form components
-    private JTextField productCodeField;
-    private JTextField productNameField;
-    private JComboBox<String> categoryCombo;
-    private JTextField stockQuantityField;
-    private JTextField unitOfMeasureField;
-    private JTextField lowStockThresholdField;
-    private JTextField reasonField;
-    private JTextField administratorField;
-    private JButton stockInBtn;
-    private JButton stockOutBtn;
-    private JButton adjustStockBtn;
-    private JButton updateThresholdBtn;
-    private JButton resetStatusBtn;
-    private JButton movementHistoryBtn;
-    private JButton refreshBtn;
+    private JTable inventoryTable;
+    private DefaultTableModel tableModel;
     private JTextField searchField;
     private JComboBox<String> categoryFilterCombo;
     private JComboBox<String> stockStatusFilterCombo;
@@ -74,720 +55,637 @@ public class K2639217_InventoryPanel extends JPanel {
         this.productService = productService;
         this.authService = authService;
 
-        // Initialize UI components
+        setLayout(new BorderLayout(0, 8));
+        setBackground(Color.WHITE);
         initComponents();
+        loadInventory();
     }
 
     private void initComponents() {
-        setLayout(new BorderLayout(0, 0));
+        JPanel toolbarPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 8));
+        toolbarPanel.setBackground(new Color(0xF3F4F6));
 
-        // Toolbar panel
-        JPanel toolbarPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        toolbarPanel.setBackground(new java.awt.Color(240, 240, 240));
+        searchField = new JTextField(18);
+        searchField.setFont(UI_FONT);
+        searchField.addActionListener(e -> loadInventory());
 
-        // Search field
-        searchField = new JTextField(20);
-        searchField.addActionListener(e -> performSearch());
+        JButton searchBtn = new JButton("Search");
+        searchBtn.addActionListener(e -> loadInventory());
 
-        // Category filter
-        categoryFilterCombo = new JComboBox<>();
-        categoryFilterCombo.addItem(null);
-        categoryFilterCombo.addItem("VEG");
-        categoryFilterCombo.addItem("FRT");
-        categoryFilterCombo.addItem("DRY");
-        categoryFilterCombo.addItem("HHE");
-        categoryFilterCombo.addActionListener(e -> performFilter());
+        categoryFilterCombo = new JComboBox<>(new String[]{"All", "VEG", "FRT", "DRY", "HHE"});
+        categoryFilterCombo.addActionListener(e -> loadInventory());
 
-        // Stock status filter
-        stockStatusFilterCombo = new JComboBox<>();
-        stockStatusFilterCombo.addItem(null);
-        stockStatusFilterCombo.addItem("In Stock");
-        stockStatusFilterCombo.addItem("Low Stock");
-        stockStatusFilterCombo.addItem("Out of Stock");
-        stockStatusFilterCombo.addActionListener(e -> performFilter());
+        stockStatusFilterCombo = new JComboBox<>(new String[]{"All", "In Stock", "Low Stock", "Out of Stock"});
+        stockStatusFilterCombo.addActionListener(e -> loadInventory());
 
-        // Refresh button
-        refreshBtn = new JButton("Refresh");
+        JButton refreshBtn = new JButton("Refresh");
+        refreshBtn.setBackground(DARK_GREEN);
+        refreshBtn.setForeground(Color.WHITE);
+        refreshBtn.setFocusPainted(false);
         refreshBtn.addActionListener(e -> loadInventory());
 
         toolbarPanel.add(new JLabel("Search:"));
         toolbarPanel.add(searchField);
+        toolbarPanel.add(searchBtn);
         toolbarPanel.add(new JLabel("Category:"));
         toolbarPanel.add(categoryFilterCombo);
-        toolbarPanel.add(new JLabel("Stock:"));
+        toolbarPanel.add(new JLabel("Stock Status:"));
         toolbarPanel.add(stockStatusFilterCombo);
         toolbarPanel.add(refreshBtn);
 
-        // Table panel
         tableModel = new DefaultTableModel(
-                new Object[][] {},
-                new String[] {
-                    "Product Code", "Product Name", "Category", "Unit",
-                    "Stock Qty", "Low-stock Threshold", "Stock Status", "Manual Override"
-                }
-        ) {
+                new String[]{"Product Code", "Product Name", "Category", "Unit",
+                        "Stock Qty", "Low-Stock Threshold", "Effective Stock Status", "Manual Override"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
         };
         inventoryTable = new JTable(tableModel);
-        sorter = new TableRowSorter<>(tableModel);
-        inventoryTable.setRowSorter(sorter);
+        inventoryTable.setFont(UI_FONT);
+        inventoryTable.setRowHeight(25);
+        inventoryTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 13));
+        inventoryTable.setRowSorter(new TableRowSorter<>(tableModel));
+        inventoryTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 
-        JScrollPane tableScroll = new JScrollPane(inventoryTable);
+        JPanel tableWrapper = new JPanel(new BorderLayout());
+        tableWrapper.setBackground(Color.WHITE);
+        tableWrapper.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+        tableWrapper.add(new JScrollPane(inventoryTable), BorderLayout.CENTER);
 
-        // Button panel
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttonPanel.setBackground(new java.awt.Color(240, 240, 240));
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+        buttonPanel.setBackground(Color.WHITE);
 
-        stockInBtn = new JButton("Stock In");
-        stockInBtn.addActionListener(e -> showStockInDialog());
+        JButton stockInBtn = actionBtn("Stock In", PRIMARY_GREEN);
+        stockInBtn.addActionListener(e -> performStockIn());
 
-        stockOutBtn = new JButton("Stock Out");
-        stockOutBtn.addActionListener(e -> showStockOutDialog());
+        JButton stockOutBtn = actionBtn("Stock Out", new Color(0xD97706));
+        stockOutBtn.addActionListener(e -> performStockOut());
 
-        adjustStockBtn = new JButton("Adjust Stock");
-        adjustStockBtn.addActionListener(e -> showAdjustStockDialog());
+        JButton adjustBtn = actionBtn("Adjust Stock", DARK_GREEN);
+        adjustBtn.addActionListener(e -> performAdjustStock());
 
-        updateThresholdBtn = new JButton("Update Threshold");
-        updateThresholdBtn.addActionListener(e -> showUpdateThresholdDialog());
+        JButton thresholdBtn = actionBtn("Update Threshold", new Color(0x2563EB));
+        thresholdBtn.addActionListener(e -> performUpdateThreshold());
 
-        resetStatusBtn = new JButton("Reset Status");
-        resetStatusBtn.addActionListener(e -> resetStockStatus());
+        JButton overrideBtn = actionBtn("Set Manual Status", new Color(0x7C3AED));
+        overrideBtn.addActionListener(e -> performSetManualOverride());
 
-        movementHistoryBtn = new JButton("Movement History");
-        movementHistoryBtn.addActionListener(e -> showMovementHistory());
+        JButton resetBtn = actionBtn("Reset Stock Status", new Color(0x6B7280));
+        resetBtn.addActionListener(e -> performResetStatus());
+
+        JButton historyBtn = actionBtn("Movement History", new Color(0x1F2937));
+        historyBtn.addActionListener(e -> showMovementHistoryDialog());
 
         buttonPanel.add(stockInBtn);
         buttonPanel.add(stockOutBtn);
-        buttonPanel.add(adjustStockBtn);
-        buttonPanel.add(updateThresholdBtn);
-        buttonPanel.add(resetStatusBtn);
-        buttonPanel.add(movementHistoryBtn);
+        buttonPanel.add(adjustBtn);
+        buttonPanel.add(thresholdBtn);
+        buttonPanel.add(overrideBtn);
+        buttonPanel.add(resetBtn);
+        buttonPanel.add(historyBtn);
 
-        // Add all panels
         add(toolbarPanel, BorderLayout.NORTH);
-        add(tableScroll, BorderLayout.CENTER);
+        add(tableWrapper, BorderLayout.CENTER);
         add(buttonPanel, BorderLayout.SOUTH);
-
-        // Load initial inventory
-        loadInventory();
     }
 
-    /** Load inventory from the database and refresh the table. */
-    private void loadInventory() {
-        SwingWorker<List<K2639217_Product>, Void> worker = new SwingWorker<List<K2639217_Product>, Void>() {
+    public void loadInventory() {
+        String cat = (String) categoryFilterCombo.getSelectedItem();
+        String categoryFilter = (cat == null || "All".equals(cat)) ? null : cat;
+        String status = (String) stockStatusFilterCombo.getSelectedItem();
+        String statusFilter = (status == null || "All".equals(status)) ? null : status;
+        String search = searchField.getText().trim();
+
+        new SwingWorker<List<K2639217_Product>, Void>() {
             @Override
-            protected List<K2639217_Product> doInBackground() {
-                try {
-                    // Use productService to list all products
-                    return productService.listProducts(null, null, null, true);
-                } catch (Exception e) {
-                    JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                            "Failed to load inventory: " + e.getMessage(),
-                            "Error", JOptionPane.ERROR_MESSAGE);
-                    return null;
-                }
+            protected List<K2639217_Product> doInBackground() throws Exception {
+                return productService.listProducts(categoryFilter, statusFilter,
+                        search.isEmpty() ? null : search, false);
             }
 
             @Override
             protected void done() {
                 try {
                     List<K2639217_Product> products = get();
-                    if (products != null) {
-                        tableModel.setRowCount(0);
-                        for (K2639217_Product product : products) {
-                            Object[] row = {
-                                product.getProductCode(),
-                                product.getProductName(),
-                                product.getCategory() != null ? product.getCategory().getCategoryName() : "N/A",
-                                product.getUnitOfMeasure() != null ? product.getUnitOfMeasure() : "N/A",
-                                product.getStockQuantity(),
-                                product.getLowStockThreshold(),
-                                product.getStockStatus(),
-                                "No"  // Manual override flag
-                            };
-                            tableModel.addRow(row);
-                        }
+                    tableModel.setRowCount(0);
+                    for (K2639217_Product p : products) {
+                        tableModel.addRow(new Object[]{
+                                p.getProductCode(),
+                                p.getProductName(),
+                                p.getCategory() != null ? p.getCategory().getCodePrefix() : "N/A",
+                                p.getUnitOfMeasure(),
+                                p.getStockQuantity(),
+                                p.getLowStockThreshold(),
+                                p.computeEffectiveStockStatus(),
+                                p.getManualStockStatusOverride() != null ? p.getManualStockStatusOverride() : "None"
+                        });
                     }
-                } catch (Exception e) {
+                } catch (Exception ex) {
                     JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                            "Failed to load inventory: " + e.getMessage(),
+                            "Failed to load inventory: " + unwrapMessage(ex),
                             "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
-        };
-        worker.execute();
+        }.execute();
     }
 
-    /** Perform search based on search field text. */
-    private void performSearch() {
-        String searchTerm = searchField.getText().trim();
-        if (searchTerm.isEmpty()) {
-            performFilter();
+    private void performStockIn() {
+        loadSelectedProductThen(product -> showStockQuantityDialog(product, "Stock In", true));
+    }
+
+    private void performStockOut() {
+        loadSelectedProductThen(product -> showStockQuantityDialog(product, "Stock Out", false));
+    }
+
+    private void showStockQuantityDialog(K2639217_Product product, String title, boolean isIn) {
+        JTextField qtyField = new JTextField(12);
+        JTextField reasonField = new JTextField(20);
+        JLabel resultLabel = new JLabel("Resulting Quantity: " + product.getStockQuantity());
+
+        qtyField.getDocument().addDocumentListener(new DocumentListener() {
+            private void updatePreview() {
+                try {
+                    int delta = Integer.parseInt(qtyField.getText().trim());
+                    int resulting = isIn ? product.getStockQuantity() + delta : product.getStockQuantity() - delta;
+                    resultLabel.setText("Resulting Quantity: " + resulting);
+                } catch (NumberFormatException ex) {
+                    resultLabel.setText("Resulting Quantity: -");
+                }
+            }
+            @Override public void insertUpdate(DocumentEvent e) { updatePreview(); }
+            @Override public void removeUpdate(DocumentEvent e) { updatePreview(); }
+            @Override public void changedUpdate(DocumentEvent e) { updatePreview(); }
+        });
+
+        Object[] fields = {
+                "Product: " + product.getProductCode() + " - " + product.getProductName(),
+                "Current Quantity: " + product.getStockQuantity(),
+                (isIn ? "Quantity to Add:" : "Quantity to Remove:"), qtyField,
+                resultLabel,
+                "Mandatory Reason:", reasonField
+        };
+
+        int opt = JOptionPane.showConfirmDialog(this, fields, title, JOptionPane.OK_CANCEL_OPTION);
+        if (opt != JOptionPane.OK_OPTION) {
             return;
         }
+        int qty;
+        try {
+            qty = Integer.parseInt(qtyField.getText().trim());
+        } catch (NumberFormatException ex) {
+            JOptionPane.showMessageDialog(this, "Enter a valid whole number quantity.",
+                    "Validation Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        String reason = reasonField.getText().trim();
 
-        SwingWorker<List<K2639217_Product>, Void> worker = new SwingWorker<List<K2639217_Product>, Void>() {
+        new SwingWorker<Boolean, Void>() {
             @Override
-            protected List<K2639217_Product> doInBackground() {
-                try {
-                    // Use productService to search by code or name
-                    // Try exact product code match first (case-insensitive)
-                    List<K2639217_Product> products = productService.searchByCode(null, searchTerm);
-                    // If no exact code match, do case-insensitive name search
-                    if (products.isEmpty()) {
-                        products = productService.searchByName(null, searchTerm);
-                    }
-                    return products;
-                } catch (Exception e) {
-                    return null;
-                }
+            protected Boolean doInBackground() throws Exception {
+                return isIn
+                        ? inventoryService.stockIn(product.getProductCode(), qty, reason)
+                        : inventoryService.stockOut(product.getProductCode(), qty, reason);
             }
 
             @Override
             protected void done() {
                 try {
-                    List<K2639217_Product> products = get();
-                    if (products != null) {
-                        tableModel.setRowCount(0);
-                        for (K2639217_Product product : products) {
-                            Object[] row = {
-                                product.getProductCode(),
-                                product.getProductName(),
-                                product.getCategory() != null ? product.getCategory().getCategoryName() : "N/A",
-                                product.getUnitOfMeasure() != null ? product.getUnitOfMeasure() : "N/A",
-                                product.getStockQuantity(),
-                                product.getLowStockThreshold(),
-                                product.getStockStatus(),
-                                "No"
-                            };
-                            tableModel.addRow(row);
-                        }
+                    if (Boolean.TRUE.equals(get())) {
+                        JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
+                                title + " completed for " + product.getProductCode(),
+                                "Success", JOptionPane.INFORMATION_MESSAGE);
+                        loadInventory();
                     }
-                } catch (Exception e) {
+                } catch (Exception ex) {
                     JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                            "Failed to search inventory: " + e.getMessage(),
+                            title + " failed: " + unwrapMessage(ex),
                             "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
-        };
-        worker.execute();
+        }.execute();
     }
 
-    /** Perform filtering based on category and stock filters. */
-    private void performFilter() {
-        String categoryCode = (String) categoryFilterCombo.getSelectedItem();
-        String stockStatus = (String) stockStatusFilterCombo.getSelectedItem();
+    private void performAdjustStock() {
+        loadSelectedProductThen(product -> {
+            JTextField newQtyField = new JTextField(String.valueOf(product.getStockQuantity()), 12);
+            JTextField reasonField = new JTextField(20);
+            JLabel deltaLabel = new JLabel("Resulting Change: 0");
 
-        SwingWorker<List<K2639217_Product>, Void> worker = new SwingWorker<List<K2639217_Product>, Void>() {
-            @Override
-            protected List<K2639217_Product> doInBackground() {
-                try {
-                    // Use productService to list products with filters
-                    return productService.listProducts(categoryCode, stockStatus, null, true);
-                } catch (Exception e) {
-                    return null;
-                }
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    List<K2639217_Product> products = get();
-                    if (products != null) {
-                        tableModel.setRowCount(0);
-                        for (K2639217_Product product : products) {
-                            Object[] row = {
-                                product.getProductCode(),
-                                product.getProductName(),
-                                product.getCategory() != null ? product.getCategory().getCategoryName() : "N/A",
-                                product.getUnitOfMeasure() != null ? product.getUnitOfMeasure() : "N/A",
-                                product.getStockQuantity(),
-                                product.getLowStockThreshold(),
-                                product.getStockStatus(),
-                                "No"
-                            };
-                            tableModel.addRow(row);
-                        }
+            newQtyField.getDocument().addDocumentListener(new DocumentListener() {
+                private void updatePreview() {
+                    try {
+                        int target = Integer.parseInt(newQtyField.getText().trim());
+                        int diff = target - product.getStockQuantity();
+                        deltaLabel.setText("Resulting Change: " + (diff >= 0 ? "+" + diff : diff)
+                                + " (New Qty: " + target + ")");
+                    } catch (NumberFormatException ex) {
+                        deltaLabel.setText("Resulting Change: -");
                     }
-                } catch (Exception e) {
-                    JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                            "Failed to filter inventory: " + e.getMessage(),
-                            "Error", JOptionPane.ERROR_MESSAGE);
                 }
+                @Override public void insertUpdate(DocumentEvent e) { updatePreview(); }
+                @Override public void removeUpdate(DocumentEvent e) { updatePreview(); }
+                @Override public void changedUpdate(DocumentEvent e) { updatePreview(); }
+            });
+
+            Object[] fields = {
+                    "Product: " + product.getProductCode() + " - " + product.getProductName(),
+                    "Current Quantity: " + product.getStockQuantity(),
+                    "Corrected Quantity:", newQtyField,
+                    deltaLabel,
+                    "Mandatory Reason:", reasonField
+            };
+
+            int opt = JOptionPane.showConfirmDialog(this, fields, "Adjust Stock", JOptionPane.OK_CANCEL_OPTION);
+            if (opt != JOptionPane.OK_OPTION) {
+                return;
             }
-        };
-        worker.execute();
-    }
-
-    /** Show Stock In dialog. */
-    private void showStockInDialog() {
-        int selectedRow = inventoryTable.getSelectedRow();
-        if (selectedRow < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a product.", "Warning", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        String productCode = (String) tableModel.getValueAt(selectedRow, 0);
-        K2639217_Product product;
-        try {
-            product = productRepository.findProductLocked(null, productCode);
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this,
-                    "Database error: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        if (product == null) {
-            JOptionPane.showMessageDialog(this,
-                    "Product not found with code: " + productCode,
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        JTextField quantityField = new JTextField("1");
-        JTextField reasonField = new JTextField();
-
-        Object[] message = {
-            "Product Code: " + product.getProductCode(),
-            "Product Name: " + product.getProductName(),
-            "Current Stock: " + product.getStockQuantity(),
-            "Quantity to add:", quantityField,
-            "Reason:", reasonField
-        };
-
-        int option = JOptionPane.showConfirmDialog(this, message, "Stock In", JOptionPane.OK_CANCEL_OPTION);
-        if (option == JOptionPane.OK_OPTION) {
+            int newQty;
             try {
-                int quantity = Integer.parseInt(quantityField.getText().trim());
-                String reason = reasonField.getText().trim();
-
-                if (quantity <= 0) {
-                    JOptionPane.showMessageDialog(this, "Quantity must be a positive whole number.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-
-                if (reason.isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "Reason is required.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-
-                SwingWorker<Boolean, Void> worker = new SwingWorker<Boolean, Void>() {
-                    @Override
-                    protected Boolean doInBackground() throws Exception {
-                        return inventoryService.stockIn(null, product.getProductCode(), quantity, reason, "ADMIN");
-                    }
-
-                    @Override
-                    protected void done() {
-                        try {
-                            boolean success = get();
-                            if (success) {
-                                JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                        "Stock In successful for product " + product.getProductCode(),
-                                        "Success", JOptionPane.INFORMATION_MESSAGE);
-                                loadInventory();
-                            } else {
-                                JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                        "Stock In failed.", "Error", JOptionPane.ERROR_MESSAGE);
-                            }
-                        } catch (Exception e) {
-                            JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                    "Failed to perform Stock In: " + e.getMessage(),
-                                    "Error", JOptionPane.ERROR_MESSAGE);
-                        }
-                    }
-                };
-                worker.execute();
-            } catch (NumberFormatException e) {
-                JOptionPane.showMessageDialog(this, "Invalid quantity format.", "Error", JOptionPane.ERROR_MESSAGE);
+                newQty = Integer.parseInt(newQtyField.getText().trim());
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(this, "Enter a valid non-negative integer.",
+                        "Validation Error", JOptionPane.ERROR_MESSAGE);
+                return;
             }
-        }
-    }
+            String reason = reasonField.getText().trim();
 
-    /** Show Stock Out dialog. */
-    private void showStockOutDialog() {
-        int selectedRow = inventoryTable.getSelectedRow();
-        if (selectedRow < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a product.", "Warning", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        String productCode = (String) tableModel.getValueAt(selectedRow, 0);
-        K2639217_Product product;
-        try {
-            product = productRepository.findProductLocked(null, productCode);
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this,
-                    "Database error: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        if (product == null) {
-            JOptionPane.showMessageDialog(this,
-                    "Product not found with code: " + productCode,
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        JTextField quantityField = new JTextField("1");
-        JTextField reasonField = new JTextField();
-
-        Object[] message = {
-            "Product Code: " + product.getProductCode(),
-            "Product Name: " + product.getProductName(),
-            "Current Stock: " + product.getStockQuantity(),
-            "Quantity to remove:", quantityField,
-            "Reason:", reasonField
-        };
-
-        int option = JOptionPane.showConfirmDialog(this, message, "Stock Out", JOptionPane.OK_CANCEL_OPTION);
-        if (option == JOptionPane.OK_OPTION) {
-            try {
-                int quantity = Integer.parseInt(quantityField.getText().trim());
-                String reason = reasonField.getText().trim();
-
-                if (quantity <= 0) {
-                    JOptionPane.showMessageDialog(this, "Quantity must be a positive whole number.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-
-                if (reason.isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "Reason is required.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-
-                if (quantity > product.getStockQuantity()) {
-                    JOptionPane.showMessageDialog(this, "Insufficient stock. Available: " + product.getStockQuantity(), "Insufficient Stock", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-
-                SwingWorker<Boolean, Void> worker = new SwingWorker<Boolean, Void>() {
-                    @Override
-                    protected Boolean doInBackground() throws Exception {
-                        return inventoryService.stockOut(null, product.getProductCode(), quantity, reason, "ADMIN");
-                    }
-
-                    @Override
-                    protected void done() {
-                        try {
-                            boolean success = get();
-                            if (success) {
-                                JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                        "Stock Out successful for product " + product.getProductCode(),
-                                        "Success", JOptionPane.INFORMATION_MESSAGE);
-                                loadInventory();
-                            } else {
-                                JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                        "Stock Out failed.", "Error", JOptionPane.ERROR_MESSAGE);
-                            }
-                        } catch (Exception e) {
-                            JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                    "Failed to perform Stock Out: " + e.getMessage(),
-                                    "Error", JOptionPane.ERROR_MESSAGE);
-                        }
-                    }
-                };
-                worker.execute();
-            } catch (NumberFormatException e) {
-                JOptionPane.showMessageDialog(this, "Invalid quantity format.", "Error", JOptionPane.ERROR_MESSAGE);
-            }
-        }
-    }
-
-    /** Show Adjust Stock dialog. */
-    private void showAdjustStockDialog() {
-        int selectedRow = inventoryTable.getSelectedRow();
-        if (selectedRow < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a product.", "Warning", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        String productCode = (String) tableModel.getValueAt(selectedRow, 0);
-        K2639217_Product product;
-        try {
-            product = productRepository.findProductLocked(null, productCode);
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this,
-                    "Database error: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        if (product == null) {
-            JOptionPane.showMessageDialog(this,
-                    "Product not found with code: " + productCode,
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        JTextField newQuantityField = new JTextField(String.valueOf(product.getStockQuantity()));
-        JTextField reasonField = new JTextField();
-
-        Object[] message = {
-            "Product Code: " + product.getProductCode(),
-            "Product Name: " + product.getProductName(),
-            "Current Stock:", newQuantityField,
-            "New stock quantity must be non-negative:",
-            "Reason:", reasonField
-        };
-
-        int option = JOptionPane.showConfirmDialog(this, message, "Adjust Stock", JOptionPane.OK_CANCEL_OPTION);
-        if (option == JOptionPane.OK_OPTION) {
-            try {
-                int newQuantity = Integer.parseInt(newQuantityField.getText().trim());
-                String reason = reasonField.getText().trim();
-
-                if (newQuantity < 0) {
-                    JOptionPane.showMessageDialog(this, "Corrected quantity must be non-negative.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-
-                if (reason.isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "Reason is required.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-
-                SwingWorker<Boolean, Void> worker = new SwingWorker<Boolean, Void>() {
-                    @Override
-                    protected Boolean doInBackground() throws Exception {
-                        return inventoryService.adjustStock(null, product.getProductCode(), newQuantity, reason, "ADMIN");
-                    }
-
-                    @Override
-                    protected void done() {
-                        try {
-                            boolean success = get();
-                            if (success) {
-                                JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                        "Stock adjustment successful for product " + product.getProductCode(),
-                                        "Success", JOptionPane.INFORMATION_MESSAGE);
-                                loadInventory();
-                            } else {
-                                JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                        "Stock adjustment failed.", "Error", JOptionPane.ERROR_MESSAGE);
-                            }
-                        } catch (Exception e) {
-                            JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                    "Failed to perform stock adjustment: " + e.getMessage(),
-                                    "Error", JOptionPane.ERROR_MESSAGE);
-                        }
-                    }
-                };
-                worker.execute();
-            } catch (NumberFormatException e) {
-                JOptionPane.showMessageDialog(this, "Invalid quantity format.", "Error", JOptionPane.ERROR_MESSAGE);
-            }
-        }
-    }
-
-    /** Show Update Threshold dialog. */
-    private void showUpdateThresholdDialog() {
-        int selectedRow = inventoryTable.getSelectedRow();
-        if (selectedRow < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a product.", "Warning", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        String productCode = (String) tableModel.getValueAt(selectedRow, 0);
-        K2639217_Product product;
-        try {
-            product = productRepository.findProductLocked(null, productCode);
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this,
-                    "Database error: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        if (product == null) {
-            JOptionPane.showMessageDialog(this,
-                    "Product not found with code: " + productCode,
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        JTextField newThresholdField = new JTextField(String.valueOf(product.getLowStockThreshold()));
-        JTextField administratorField = new JTextField("ADMIN");
-
-        Object[] message = {
-            "Product Code: " + product.getProductCode(),
-            "Product Name: " + product.getProductName(),
-            "Current threshold:", newThresholdField,
-            "Administrator:", administratorField
-        };
-
-        int option = JOptionPane.showConfirmDialog(this, message, "Update Threshold", JOptionPane.OK_CANCEL_OPTION);
-        if (option == JOptionPane.OK_OPTION) {
-            try {
-                int newThreshold = Integer.parseInt(newThresholdField.getText().trim());
-                String admin = administratorField.getText().trim();
-
-                if (newThreshold < 0) {
-                    JOptionPane.showMessageDialog(this, "Threshold must be non-negative.", "Validation Error", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-
-                SwingWorker<Boolean, Void> worker = new SwingWorker<Boolean, Void>() {
-                    @Override
-                    protected Boolean doInBackground() throws Exception {
-                        return inventoryService.updateThreshold(null, product.getProductCode(), newThreshold, admin);
-                    }
-
-                    @Override
-                    protected void done() {
-                        try {
-                            boolean success = get();
-                            if (success) {
-                                JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                        "Threshold update successful for product " + product.getProductCode(),
-                                        "Success", JOptionPane.INFORMATION_MESSAGE);
-                                loadInventory();
-                            } else {
-                                JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                        "Threshold update failed.", "Error", JOptionPane.ERROR_MESSAGE);
-                            }
-                        } catch (Exception e) {
-                            JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                    "Failed to update threshold: " + e.getMessage(),
-                                    "Error", JOptionPane.ERROR_MESSAGE);
-                        }
-                    }
-                };
-                worker.execute();
-            } catch (NumberFormatException e) {
-                JOptionPane.showMessageDialog(this, "Invalid threshold format.", "Error", JOptionPane.ERROR_MESSAGE);
-            }
-        }
-    }
-
-    /** Reset stock status (recalculate automatic status). */
-    private void resetStockStatus() {
-        int selectedRow = inventoryTable.getSelectedRow();
-        if (selectedRow < 0) {
-            JOptionPane.showMessageDialog(this, "Please select a product.", "Warning", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        String productCode = (String) tableModel.getValueAt(selectedRow, 0);
-        K2639217_Product product;
-        try {
-            product = productRepository.findProductLocked(null, productCode);
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this,
-                    "Database error: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        if (product == null) {
-            JOptionPane.showMessageDialog(this,
-                    "Product not found with code: " + productCode,
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        JTextField administratorField = new JTextField("ADMIN");
-
-        Object[] message = {
-            "Product Code: " + product.getProductCode(),
-            "Product Name: " + product.getProductName(),
-            "Reset stock status to automatic calculation?",
-            "Administrator:", administratorField
-        };
-
-        int option = JOptionPane.showConfirmDialog(this, message, "Reset Status", JOptionPane.YES_NO_OPTION);
-        if (option == JOptionPane.YES_OPTION) {
-            String admin = administratorField.getText().trim();
-
-            SwingWorker<Boolean, Void> worker = new SwingWorker<Boolean, Void>() {
+            new SwingWorker<Boolean, Void>() {
                 @Override
                 protected Boolean doInBackground() throws Exception {
-                    return inventoryService.resetStockStatus(null, product.getProductCode(), admin);
+                    return inventoryService.adjustStock(product.getProductCode(), newQty, reason);
                 }
 
                 @Override
                 protected void done() {
                     try {
-                        boolean success = get();
-                        if (success) {
+                        if (Boolean.TRUE.equals(get())) {
                             JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                    "Stock status reset successful for product " + product.getProductCode(),
+                                    "Stock adjusted for " + product.getProductCode(),
                                     "Success", JOptionPane.INFORMATION_MESSAGE);
                             loadInventory();
-                        } else {
-                            JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                    "Stock status reset failed.", "Error", JOptionPane.ERROR_MESSAGE);
                         }
-                    } catch (Exception e) {
+                    } catch (Exception ex) {
                         JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                                "Failed to reset stock status: " + e.getMessage(),
+                                "Stock adjustment failed: " + unwrapMessage(ex),
                                 "Error", JOptionPane.ERROR_MESSAGE);
                     }
                 }
+            }.execute();
+        });
+    }
+
+    private void performUpdateThreshold() {
+        loadSelectedProductThen(product -> {
+            String input = JOptionPane.showInputDialog(this,
+                    "Current Low-Stock Threshold for " + product.getProductCode() + ": "
+                            + product.getLowStockThreshold() + "\nEnter new threshold:",
+                    String.valueOf(product.getLowStockThreshold()));
+            if (input == null) {
+                return;
+            }
+            int threshold;
+            try {
+                threshold = Integer.parseInt(input.trim());
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(this, "Enter a valid non-negative integer.",
+                        "Validation Error", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            new SwingWorker<Boolean, Void>() {
+                @Override
+                protected Boolean doInBackground() throws Exception {
+                    return inventoryService.updateThreshold(product.getProductCode(), threshold);
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        if (Boolean.TRUE.equals(get())) {
+                            JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
+                                    "Threshold updated.", "Success", JOptionPane.INFORMATION_MESSAGE);
+                            loadInventory();
+                        }
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
+                                "Threshold update failed: " + unwrapMessage(ex),
+                                "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+    }
+
+    private void performSetManualOverride() {
+        loadSelectedProductThen(product -> {
+            JComboBox<String> statusCombo = new JComboBox<>(new String[]{"Low Stock", "Out of Stock", "In Stock"});
+            Object[] msg = {
+                    "Product: " + product.getProductCode() + " - " + product.getProductName(),
+                    "Current Qty: " + product.getStockQuantity()
+                            + " | Effective Status: " + product.computeEffectiveStockStatus(),
+                    "Restrictive Manual Override:", statusCombo
             };
-            worker.execute();
+            int opt = JOptionPane.showConfirmDialog(this, msg, "Set Manual Stock Status", JOptionPane.OK_CANCEL_OPTION);
+            if (opt != JOptionPane.OK_OPTION) {
+                return;
+            }
+            String chosen = (String) statusCombo.getSelectedItem();
+            new SwingWorker<Boolean, Void>() {
+                @Override
+                protected Boolean doInBackground() throws Exception {
+                    return inventoryService.setManualStockStatusOverride(product.getProductCode(), chosen);
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        if (Boolean.TRUE.equals(get())) {
+                            JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
+                                    "Manual stock status override saved.", "Success", JOptionPane.INFORMATION_MESSAGE);
+                            loadInventory();
+                        }
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
+                                "Override rejected: " + unwrapMessage(ex),
+                                "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+    }
+
+    private void performResetStatus() {
+        loadSelectedProductThen(product -> {
+            int opt = JOptionPane.showConfirmDialog(this,
+                    "Clear manual override and recalculate automatic status for " + product.getProductCode() + "?",
+                    "Reset Stock Status", JOptionPane.YES_NO_OPTION);
+            if (opt != JOptionPane.YES_OPTION) {
+                return;
+            }
+            new SwingWorker<Boolean, Void>() {
+                @Override
+                protected Boolean doInBackground() throws Exception {
+                    return inventoryService.resetStockStatus(product.getProductCode());
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        if (Boolean.TRUE.equals(get())) {
+                            JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
+                                    "Stock status reset to automatic calculation.",
+                                    "Success", JOptionPane.INFORMATION_MESSAGE);
+                            loadInventory();
+                        }
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
+                                "Reset failed: " + unwrapMessage(ex),
+                                "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Read-Only Movement History & UTF-8 CSV Export (Task 13)
+    // -------------------------------------------------------------------------
+
+    private void showMovementHistoryDialog() {
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner, "Stock Movement History (Read-Only)",
+                Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setSize(1020, 560);
+        dialog.setLocationRelativeTo(this);
+        dialog.setLayout(new BorderLayout(0, 8));
+
+        JPanel filterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8));
+        filterPanel.setBackground(new Color(0xF3F4F6));
+
+        JTextField prodFilterField = new JTextField(10);
+        JComboBox<String> catCombo = new JComboBox<>(new String[]{"All", "VEG", "FRT", "DRY", "HHE"});
+        JComboBox<String> typeCombo = new JComboBox<>(new String[]{
+                "All", "INITIAL_STOCK", "STOCK_IN", "STOCK_OUT",
+                "ADJUSTMENT", "ORDER_DEDUCTION", "ORDER_CANCELLATION"
+        });
+        JTextField fromDateField = new JTextField(9);
+        JTextField toDateField = new JTextField(9);
+        JButton applyBtn = new JButton("Filter");
+        JButton exportBtn = actionBtn("Export CSV", PRIMARY_GREEN);
+
+        filterPanel.add(new JLabel("Product Code:"));
+        filterPanel.add(prodFilterField);
+        filterPanel.add(new JLabel("Category:"));
+        filterPanel.add(catCombo);
+        filterPanel.add(new JLabel("Type:"));
+        filterPanel.add(typeCombo);
+        filterPanel.add(new JLabel("From (YYYY-MM-DD):"));
+        filterPanel.add(fromDateField);
+        filterPanel.add(new JLabel("To (YYYY-MM-DD):"));
+        filterPanel.add(toDateField);
+        filterPanel.add(applyBtn);
+        filterPanel.add(exportBtn);
+
+        DefaultTableModel histModel = new DefaultTableModel(
+                new String[]{"Movement ID", "Product Code", "Product Name", "Movement Type",
+                        "Previous Qty", "Signed Change", "New Qty", "Reason",
+                        "Responsible User", "Date & Time"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        JTable histTable = new JTable(histModel);
+        histTable.setFont(UI_FONT);
+        histTable.setRowHeight(24);
+        histTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 12));
+
+        Runnable loadHistory = () -> {
+            LocalDateTime fromDt = null;
+            LocalDateTime toDt = null;
+            try {
+                if (!fromDateField.getText().trim().isEmpty()) {
+                    fromDt = LocalDate.parse(fromDateField.getText().trim()).atStartOfDay();
+                }
+                if (!toDateField.getText().trim().isEmpty()) {
+                    toDt = LocalDate.parse(toDateField.getText().trim()).atTime(LocalTime.MAX);
+                }
+            } catch (DateTimeParseException ex) {
+                JOptionPane.showMessageDialog(dialog, "Dates must use YYYY-MM-DD format.",
+                        "Invalid Date", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+
+            final String prodCode = prodFilterField.getText().trim();
+            final String cat = "All".equals(catCombo.getSelectedItem()) ? null : (String) catCombo.getSelectedItem();
+            final String type = "All".equals(typeCombo.getSelectedItem()) ? null : (String) typeCombo.getSelectedItem();
+            final LocalDateTime fFrom = fromDt;
+            final LocalDateTime fTo = toDt;
+
+            new SwingWorker<List<K2639217_StockMovement>, Void>() {
+                @Override
+                protected List<K2639217_StockMovement> doInBackground() throws Exception {
+                    long productId = 0L;
+                    if (!prodCode.isEmpty()) {
+                        K2639217_Product p = inventoryService.findProductByCode(prodCode);
+                        if (p == null) {
+                            return List.of();
+                        }
+                        productId = p.getProductId();
+                    }
+                    return inventoryService.getMovementHistory(productId, cat, type, fFrom, fTo);
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        List<K2639217_StockMovement> list = get();
+                        histModel.setRowCount(0);
+                        for (K2639217_StockMovement m : list) {
+                            String signed = m.getQuantityChange() > 0
+                                    ? "+" + m.getQuantityChange()
+                                    : String.valueOf(m.getQuantityChange());
+                            histModel.addRow(new Object[]{
+                                    m.getMovementId(),
+                                    m.getProductCode(),
+                                    m.getProductName(),
+                                    m.getMovementType(),
+                                    m.getPreviousQuantity(),
+                                    signed,
+                                    m.getNewQuantity(),
+                                    m.getReason(),
+                                    m.getAdministrator(),
+                                    m.getTimestamp()
+                            });
+                        }
+                    } catch (Exception ex) {
+                        JOptionPane.showMessageDialog(dialog,
+                                "Failed to load movement history: " + unwrapMessage(ex),
+                                "Error", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
+            }.execute();
+        };
+
+        applyBtn.addActionListener(e -> loadHistory.run());
+        exportBtn.addActionListener(e -> exportTableToCsv(dialog, histModel));
+
+        dialog.add(filterPanel, BorderLayout.NORTH);
+        dialog.add(new JScrollPane(histTable), BorderLayout.CENTER);
+
+        loadHistory.run();
+        dialog.setVisible(true);
+    }
+
+    private void exportTableToCsv(Component parent, DefaultTableModel model) {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Export Stock Movement History (UTF-8 CSV)");
+        chooser.setSelectedFile(new File("freshmart_stock_movements.csv"));
+        if (chooser.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File file = chooser.getSelectedFile();
+        try (BufferedWriter writer = new BufferedWriter(
+                new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
+            int cols = model.getColumnCount();
+            for (int c = 0; c < cols; c++) {
+                if (c > 0) writer.write(',');
+                writer.write(escapeCsvText(model.getColumnName(c)));
+            }
+            writer.newLine();
+
+            for (int r = 0; r < model.getRowCount(); r++) {
+                for (int c = 0; c < cols; c++) {
+                    if (c > 0) writer.write(',');
+                    Object val = model.getValueAt(r, c);
+                    String str = val != null ? val.toString() : "";
+                    boolean isNumericCol = (c == 0 || c == 4 || c == 5 || c == 6);
+                    writer.write(isNumericCol ? escapeCsvRaw(str) : escapeCsvText(str));
+                }
+                writer.newLine();
+            }
+            JOptionPane.showMessageDialog(parent, "Exported CSV to: " + file.getAbsolutePath(),
+                    "Export Complete", JOptionPane.INFORMATION_MESSAGE);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(parent, "CSV export failed: " + ex.getMessage(),
+                    "Export Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
-    /** Show Movement History dialog. */
-    private void showMovementHistory() {
-        SwingWorker<List<K2639217_StockMovement>, Void> worker = new SwingWorker<List<K2639217_StockMovement>, Void>() {
+    /** Escapes CSV text fields and neutralizes spreadsheet formula injection (=, +, -, @, tab, CR). */
+    public static String escapeCsvText(String value) {
+        if (value == null) {
+            return "\"\"";
+        }
+        String sanitized = value;
+        if (!sanitized.isEmpty()) {
+            char first = sanitized.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@'
+                    || first == '\t' || first == '\r') {
+                sanitized = "'" + sanitized;
+            }
+        }
+        return escapeCsvRaw(sanitized);
+    }
+
+    private static String escapeCsvRaw(String value) {
+        if (value == null) {
+            return "\"\"";
+        }
+        String escaped = value.replace("\"", "\"\"");
+        return "\"" + escaped + "\"";
+    }
+
+    private interface ProductConsumer {
+        void accept(K2639217_Product product);
+    }
+
+    private void loadSelectedProductThen(ProductConsumer consumer) {
+        int viewRow = inventoryTable.getSelectedRow();
+        if (viewRow < 0) {
+            JOptionPane.showMessageDialog(this, "Please select a product.",
+                    "Selection Required", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        int modelRow = inventoryTable.convertRowIndexToModel(viewRow);
+        String code = (String) tableModel.getValueAt(modelRow, 0);
+
+        new SwingWorker<K2639217_Product, Void>() {
             @Override
-            protected List<K2639217_StockMovement> doInBackground() throws Exception {
-                return inventoryService.getMovementHistory(null, 0, null, null);
+            protected K2639217_Product doInBackground() throws Exception {
+                return inventoryService.findProductByCode(code);
             }
 
             @Override
             protected void done() {
                 try {
-                    List<K2639217_StockMovement> movements = get();
-                    if (movements != null) {
-                        showMovementHistoryDialog(movements);
+                    K2639217_Product product = get();
+                    if (product == null) {
+                        JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
+                                "Product not found: " + code, "Error", JOptionPane.ERROR_MESSAGE);
+                        return;
                     }
-                } catch (Exception e) {
+                    consumer.accept(product);
+                } catch (Exception ex) {
                     JOptionPane.showMessageDialog(K2639217_InventoryPanel.this,
-                            "Failed to load movement history: " + e.getMessage(),
+                            "Error loading product: " + unwrapMessage(ex),
                             "Error", JOptionPane.ERROR_MESSAGE);
                 }
             }
-        };
-        worker.execute();
+        }.execute();
     }
 
-    /** Show movement history dialog. */
-    private void showMovementHistoryDialog(List<K2639217_StockMovement> movements) {
-        JTextArea textArea = new JTextArea();
-        textArea.setEditable(false);
-        textArea.setFont(new Font("Monospaced", Font.PLAIN, 11));
-
-        // Build text with headers
-        StringBuilder sb = new StringBuilder();
-        sb.append(String.format("%-10s %-15s %-15s %-10s %-10s %-10s %-15s %-15s %-20s%n",
-                "Mov ID", "Product Code", "Product Name", "Type", "Prev Qty", "Chg Qty", "New Qty", "Reason", "Admin/Timestamp"));
-
-        for (K2639217_StockMovement m : movements) {
-            sb.append(String.format("%-10d %-15s %-15s %-10s %-10d %-10d %-15d %-15s %-20s%n",
-                    m.getMovementId(),
-                    m.getProductCode(),
-                    m.getProductName(),
-                    m.getMovementType(),
-                    m.getPreviousQuantity(),
-                    m.getQuantityChange(),
-                    m.getNewQuantity(),
-                    m.getReason(),
-                    m.getAdministrator() + " " + m.getTimestamp()));
-        }
-
-        textArea.setText(sb.toString());
-
-        JScrollPane scrollPane = new JScrollPane(textArea);
-        scrollPane.setPreferredSize(new Dimension(600, 400));
-
-        JOptionPane.showMessageDialog(this, scrollPane, "Movement History", JOptionPane.PLAIN_MESSAGE);
+    private static JButton actionBtn(String text, Color bg) {
+        JButton btn = new JButton(text);
+        btn.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        btn.setBackground(bg);
+        btn.setForeground(Color.WHITE);
+        btn.setFocusPainted(false);
+        return btn;
     }
 
-    /** Main method for standalone testing. */
-    public static void main(String[] args) {
-        System.out.println("InventoryPanel main - use within FreshMart application");
+    private static String unwrapMessage(Exception ex) {
+        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+        return cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
     }
 }

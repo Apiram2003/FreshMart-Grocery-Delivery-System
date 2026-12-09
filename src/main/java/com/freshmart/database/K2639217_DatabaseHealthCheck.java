@@ -79,7 +79,7 @@ public class K2639217_DatabaseHealthCheck {
                 }
 
                 // Query 2: Current database name
-                try (ResultSet rs = stmt.executeQuery("DATABASE()")) {
+                try (ResultSet rs = stmt.executeQuery("SELECT DATABASE()")) {
                     if (!rs.next()) {
                         return false;
                     }
@@ -90,7 +90,7 @@ public class K2639217_DatabaseHealthCheck {
                 }
 
                 // Query 3: Server version
-                try (ResultSet rs = stmt.executeQuery("VERSION()")) {
+                try (ResultSet rs = stmt.executeQuery("SELECT VERSION()")) {
                     if (!rs.next()) {
                         return false;
                     }
@@ -101,7 +101,7 @@ public class K2639217_DatabaseHealthCheck {
                 }
 
                 // Query 4: Current user (best-effort)
-                try (ResultSet rs = stmt.executeQuery("USER()")) {
+                try (ResultSet rs = stmt.executeQuery("SELECT USER()")) {
                     if (rs.next()) {
                         String currentUser = rs.getString(1);
                         // Verify user is freshmart_app, not root

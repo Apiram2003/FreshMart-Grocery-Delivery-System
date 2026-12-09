@@ -1,406 +1,423 @@
 package com.freshmart.service;
 
-import java.sql.SQLException;
-
-import com.freshmart.model.K2639217_Role;
-import com.freshmart.model.K2639217_User;
+import com.freshmart.database.K2639217_DatabaseConfig;
+import com.freshmart.database.K2639217_DatabaseConnection;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_Customer;
-import com.freshmart.repository.K2639217_UserRepository;
+import com.freshmart.model.K2639217_Role;
+import com.freshmart.model.K2639217_User;
 import com.freshmart.repository.K2639217_CustomerRepository;
+import com.freshmart.repository.K2639217_UserRepository;
+import com.freshmart.session.K2639217_SessionManager;
 import org.mindrot.jbcrypt.BCrypt;
+
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.Objects;
 
 /**
- * Authentication service responsible for validating login input,
- * identifying the correct account, verifying BCrypt password hashes,
- * and mapping database roles to FreshMart role constants.
- * 
- * All password hashing uses BCrypt work factor 12.
- * Never stores or transmits plaintext passwords.
- * Enforces role and ownership restrictions.
+ * Authentication and customer account service (M01 & M02).
+ * Enforces BCrypt (cost 12, max 72 UTF-8 bytes), session initialization/clearing,
+ * customer ownership, and atomic registration/profile transactions.
  */
 public class K2639217_AuthService {
 
-    /** BCrypt work factor for password hashing. */
     private static final int BCRYPT_WORK_FACTOR = 12;
+    private static final int MAX_BCRYPT_BYTES = 72;
 
-    /** Reference to the user repository. */
     private final K2639217_UserRepository userRepository;
-
-    /** Reference to the customer repository. */
     private final K2639217_CustomerRepository customerRepository;
+    private final K2639217_SessionManager sessionManager;
+    private final K2639217_DatabaseConnection connectionFactory;
 
-    /**
-     * Constructs an AuthService with the given repository instances.
-     * 
-     * @param userRepository User repository (must not be null)
-     * @param customerRepository Customer repository (must not be null)
-     */
-    public K2639217_AuthService(K2639217_UserRepository userRepository, K2639217_CustomerRepository customerRepository) {
-        this.userRepository = userRepository;
-        this.customerRepository = customerRepository;
+    public K2639217_AuthService(K2639217_UserRepository userRepository,
+                                K2639217_CustomerRepository customerRepository) {
+        this(userRepository, customerRepository, K2639217_SessionManager.getInstance(), null);
     }
 
-    /**
-     * Validate administrator login credentials.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param username Administrator username
-     * @param plainTextPassword Plain text password entered by user
-     * @return K2639217_Administrator if login successful, null otherwise
-     * @throws SQLException if a database access error occurs
-     */
-    public K2639217_Administrator loginAdministrator(Connection connection, String username, String plainTextPassword) throws SQLException {
-        K2639217_User user = userRepository.findByUsername(connection, username);
-        if (user == null) {
-            return null; // Unknown account
-        }
-        if (!isAccountActive(user)) {
-            return null; // Account inactive
-        }
-        if (user.getRole() != K2639217_Role.ADMIN) {
-            return null; // Role mismatch - user is not an administrator
-        }
-        // Password verification
-        if (verifyPassword(user, plainTextPassword)) {
-            // Cast to Administrator - the model guarantees isAdministrator() returns true
-            return (K2639217_Administrator) user;
-        }
-        return null; // Invalid credentials
+    public K2639217_AuthService(K2639217_UserRepository userRepository,
+                                K2639217_CustomerRepository customerRepository,
+                                K2639217_SessionManager sessionManager) {
+        this(userRepository, customerRepository, sessionManager, null);
     }
 
-    /**
-     * Validate customer login credentials.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param username Customer email (used as login identifier)
-     * @param plainTextPassword Plain text password entered by user
-     * @return K2639217_Customer if login successful, null otherwise
-     * @throws SQLException if a database access error occurs
-     */
-    public K2639217_Customer loginCustomer(Connection connection, String username, String plainTextPassword) throws SQLException {
-        K2639217_User user = userRepository.findByUsername(connection, username);
-        if (user == null) {
-            return null; // Unknown account
+    public K2639217_AuthService(K2639217_UserRepository userRepository,
+                                K2639217_CustomerRepository customerRepository,
+                                K2639217_SessionManager sessionManager,
+                                K2639217_DatabaseConnection connectionFactory) {
+        this.userRepository = Objects.requireNonNull(userRepository, "UserRepository must not be null.");
+        this.customerRepository = Objects.requireNonNull(customerRepository, "CustomerRepository must not be null.");
+        this.sessionManager = Objects.requireNonNull(sessionManager, "SessionManager must not be null.");
+        this.connectionFactory = connectionFactory;
+    }
+
+    public K2639217_SessionManager getSessionManager() {
+        return sessionManager;
+    }
+
+    /** Authenticates an administrator by username (service-owned connection). */
+    public K2639217_Administrator loginAdministrator(String username, String plainTextPassword) throws SQLException {
+        try (Connection connection = openConnection()) {
+            return loginAdministrator(connection, username, plainTextPassword);
         }
-        if (!isAccountActive(user)) {
-            return null; // Account inactive
+    }
+
+    /** Authenticates an administrator by username and initializes the session. */
+    public K2639217_Administrator loginAdministrator(Connection connection, String username,
+                                                      String plainTextPassword) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        if (username == null || username.isBlank() || plainTextPassword == null || plainTextPassword.isEmpty()) {
+            return null;
         }
-        if (user.getRole() != K2639217_Role.CUSTOMER) {
-            return null; // Role mismatch - user is not a customer
+        K2639217_User user = userRepository.findByUsername(connection, username.trim());
+        if (!(user instanceof K2639217_Administrator) || user.getRole() != K2639217_Role.ADMIN) {
+            return null;
         }
-        // Password verification
         if (verifyPassword(user, plainTextPassword)) {
-            // Return as Customer - the model guarantees the user is a customer
-            // We need to load the full customer profile
+            K2639217_Administrator admin = (K2639217_Administrator) user;
+            sessionManager.loginAsAdministrator(admin);
+            return admin;
+        }
+        return null;
+    }
+
+    /** Authenticates a customer by email (service-owned connection). */
+    public K2639217_Customer loginCustomer(String email, String plainTextPassword) throws SQLException {
+        try (Connection connection = openConnection()) {
+            return loginCustomer(connection, email, plainTextPassword);
+        }
+    }
+
+    /** Authenticates a customer by email and initializes the session with full customer profile. */
+    public K2639217_Customer loginCustomer(Connection connection, String email,
+                                            String plainTextPassword) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        if (email == null || email.isBlank() || plainTextPassword == null || plainTextPassword.isEmpty()) {
+            return null;
+        }
+        K2639217_User user = userRepository.findByEmail(connection, email.trim().toLowerCase());
+        if (user == null || user.getRole() != K2639217_Role.CUSTOMER) {
+            return null;
+        }
+        if (verifyPassword(user, plainTextPassword)) {
             K2639217_Customer customer = customerRepository.getFullProfile(connection, user.getId());
             if (customer != null) {
-                customer.setUsername(user.getUsername());
+                sessionManager.loginAsCustomer(customer);
                 return customer;
             }
-            return null; // Customer profile not found - inconsistent state
         }
-        return null; // Invalid credentials
+        return null;
+    }
+
+    public void startGuestSession() {
+        sessionManager.startGuestSession();
+    }
+
+    public void logout() {
+        sessionManager.logout();
     }
 
     /**
-     * Register a new customer account transactionally.
-     * Inserts both the user account and customer profile.
-     * If either operation fails, the transaction should be rolled back by the caller.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param nic Sri Lankan NIC (old format: 9 digits + V/X, new format: 12 digits)
-     * @param fullName Customer's full name
-     * @param contactNumber Customer's contact number (Sri Lankan mobile)
-     * @param defaultDeliveryAddress Customer's default delivery address
-     * @param email Customer email (used as login identifier)
-     * @param plainTextPassword Plain text password (will be hashed with BCrypt)
-     * @param confirmPassword Password confirmation (must match plainTextPassword)
-     * @return K2639217_Customer if registration successful, null otherwise
-     * @throws SQLException if a database access error occurs
+     * Registers a new customer atomically within a caller-owned connection.
      */
-    public K2639217_Customer registerCustomer(Connection connection, String nic, String fullName, String contactNumber, String defaultDeliveryAddress, String email, String plainTextPassword, String confirmPassword) throws SQLException {
-        // Validate password confirmation
-        if (plainTextPassword == null || !plainTextPassword.equals(confirmPassword)) {
-            return null; // Password confirmation mismatch
+    public K2639217_Customer registerCustomer(Connection connection, String nic, String fullName,
+                                               String contactNumber, String defaultDeliveryAddress,
+                                               String email, String plainTextPassword,
+                                               String confirmPassword) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+
+        if (!isValidNic(nic) || !isValidFullName(fullName)) {
+            return null;
+        }
+        String normalizedMobile = normalizeSriLankanMobile(contactNumber);
+        if (normalizedMobile == null) {
+            return null;
+        }
+        if (defaultDeliveryAddress == null || defaultDeliveryAddress.isBlank()
+                || defaultDeliveryAddress.trim().length() > 500) {
+            return null;
+        }
+        if (!isValidEmail(email)) {
+            return null;
+        }
+        if (plainTextPassword == null || !plainTextPassword.equals(confirmPassword)
+                || !isValidPassword(plainTextPassword)) {
+            return null;
         }
 
-        // Validate password strength
-        if (!isValidPassword(plainTextPassword)) {
-            return null; // Weak password
+        String normalizedEmail = email.trim().toLowerCase();
+        String normalizedNic = normalizeNic(nic);
+
+        if (userRepository.isEmailExists(connection, normalizedEmail)
+                || customerRepository.isNicExists(connection, normalizedNic)) {
+            return null;
         }
 
-        // Validate email format
-        if (email == null || !isValidEmail(email)) {
-            return null; // Invalid email
-        }
-
-        // Normalize email for case-insensitive lookup
-        String normalizedEmail = email.toLowerCase().trim();
-
-        // Check for duplicate email (case-insensitive)
-        if (userRepository.isEmailExists(connection, normalizedEmail)) {
-            return null; // Duplicate email
-        }
-
-        // Check for duplicate NIC
-        if (isNicExists(connection, nic)) {
-            return null; // Duplicate NIC
-        }
-
-        // Create customer object with all profile data
-        com.freshmart.model.K2639217_Customer customer = new com.freshmart.model.K2639217_Customer();
+        K2639217_Customer customer = new K2639217_Customer();
         customer.setEmail(normalizedEmail);
-        customer.setUsername(normalizedEmail); // Use email as username
-        customer.setFullName(fullName);
-        customer.setContactNumber(contactNumber);
-        customer.setDefaultDeliveryAddress(defaultDeliveryAddress);
-        customer.setNic(nic);
+        customer.setUsername(normalizedEmail);
+        customer.setFullName(fullName.trim());
+        customer.setContactNumber(normalizedMobile);
+        customer.setDefaultDeliveryAddress(defaultDeliveryAddress.trim());
+        customer.setNic(normalizedNic);
         customer.setRole(K2639217_Role.CUSTOMER);
+        customer.setPasswordHash(BCrypt.hashpw(plainTextPassword, BCrypt.gensalt(BCRYPT_WORK_FACTOR)));
 
-        // Hash the password using BCrypt
-        String passwordHash = BCrypt.hashpw(plainTextPassword, BCrypt.gensalt(BCRYPT_WORK_FACTOR));
-        customer.setPasswordHash(passwordHash);
+        userRepository.createUserAndCustomer(connection, customer);
+        return customerRepository.getFullProfile(connection, customer.getUserId());
+    }
 
-        // Create the user account and customer profile in one transaction
-        try {
-            userRepository.createUserAndCustomer(connection, customer);
-            // Load the customer profile that was just created
-            customer = customerRepository.getFullProfile(connection, customer.getUserId());
-            if (customer != null) {
-                // Username was already set at registration (normalized email)
-                // No need to set it again from a non-existent 'user' variable
+    /**
+     * Service-owned atomic registration transaction.
+     */
+    public K2639217_Customer registerCustomer(String nic, String fullName, String contactNumber,
+                                               String defaultDeliveryAddress, String email,
+                                               String plainTextPassword, String confirmPassword) throws SQLException {
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                K2639217_Customer created = registerCustomer(connection, nic, fullName, contactNumber,
+                        defaultDeliveryAddress, email, plainTextPassword, confirmPassword);
+                if (created == null) {
+                    connection.rollback();
+                    return null;
+                }
+                connection.commit();
+                return created;
+            } catch (SQLException | RuntimeException ex) {
+                connection.rollback();
+                throw ex;
             }
-            return customer;
-        } catch (SQLException e) {
-            // Transaction should be rolled back by the caller
-            return null; // Registration failed
+        }
+    }
+
+    /** Retrieves the authenticated customer's own profile (service-owned connection). */
+    public K2639217_Customer getOwnProfile() throws SQLException {
+        try (Connection connection = openConnection()) {
+            return getOwnProfile(connection);
+        }
+    }
+
+    /** Retrieves the authenticated customer's own profile (enforces session ownership). */
+    public K2639217_Customer getOwnProfile(Connection connection) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireCustomer();
+        return customerRepository.getFullProfile(connection, sessionManager.getUserId());
+    }
+
+    /** Updates the authenticated customer's own profile in a service-owned atomic transaction. */
+    public K2639217_Customer updateOwnProfile(String fullName, String contactNumber,
+                                              String defaultDeliveryAddress, String nic, String email,
+                                              String currentPassword) throws SQLException {
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                K2639217_Customer updated = updateOwnProfile(connection, fullName, contactNumber,
+                        defaultDeliveryAddress, nic, email, currentPassword);
+                connection.commit();
+                return updated;
+            } catch (SQLException | RuntimeException ex) {
+                connection.rollback();
+                throw ex;
+            }
         }
     }
 
     /**
-     * Change customer password after verifying the current password.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param userId User ID
-     * @param currentPassword Current plain text password
-     * @param newPassword New plain text password
-     * @param confirmNewPassword Confirmation of new password
-     * @return true if password changed successfully, false otherwise
-     * @throws SQLException if a database access error occurs
+     * Updates the authenticated customer's own profile within a caller-owned connection.
+     * Requires currentPassword verification if NIC or email is changed.
      */
-    public boolean changePassword(Connection connection, long userId, String currentPassword, String newPassword, String confirmNewPassword) throws SQLException {
-        // Validate new password confirmation
-        if (newPassword == null || !newPassword.equals(confirmNewPassword)) {
-            return false; // Password confirmation mismatch
+    public K2639217_Customer updateOwnProfile(Connection connection, String fullName, String contactNumber,
+                                              String defaultDeliveryAddress, String nic, String email,
+                                              String currentPassword) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireCustomer();
+
+        long userId = sessionManager.getUserId();
+        K2639217_Customer existing = customerRepository.getFullProfile(connection, userId);
+        if (existing == null) {
+            throw new IllegalStateException("Authenticated customer profile not found.");
+        }
+        sessionManager.requireCustomerOwnership(existing.getCustomerId());
+
+        if (!isValidFullName(fullName) || !isValidNic(nic) || !isValidEmail(email)) {
+            throw new IllegalArgumentException("Invalid name, NIC, or email format.");
+        }
+        String normalizedMobile = normalizeSriLankanMobile(contactNumber);
+        if (normalizedMobile == null) {
+            throw new IllegalArgumentException("Invalid Sri Lankan mobile number.");
+        }
+        if (defaultDeliveryAddress == null || defaultDeliveryAddress.isBlank()
+                || defaultDeliveryAddress.trim().length() > 500) {
+            throw new IllegalArgumentException("Invalid delivery address.");
         }
 
-        // Validate new password strength
-        if (!isValidPassword(newPassword)) {
-            return false; // Weak password
+        String normalizedNic = normalizeNic(nic);
+        String normalizedEmail = email.trim().toLowerCase();
+        boolean sensitiveChange = !normalizedNic.equalsIgnoreCase(existing.getNic())
+                || !normalizedEmail.equalsIgnoreCase(existing.getEmail());
+
+        if (sensitiveChange) {
+            K2639217_User user = userRepository.findById(connection, userId);
+            if (currentPassword == null || !verifyPassword(user, currentPassword)) {
+                throw new SecurityException("Current password confirmation is required to change NIC or email.");
+            }
         }
 
-        // Find the user and verify current password
+        if (customerRepository.isNicExistsExcludingCustomer(connection, normalizedNic, existing.getCustomerId())) {
+            throw new IllegalArgumentException("NIC is already registered to another customer.");
+        }
+        if (isEmailExistsExcluding(connection, normalizedEmail, existing.getEmail())) {
+            throw new IllegalArgumentException("Email is already registered to another account.");
+        }
+
+        existing.setFullName(fullName.trim());
+        existing.setContactNumber(normalizedMobile);
+        existing.setDefaultDeliveryAddress(defaultDeliveryAddress.trim());
+        existing.setNic(normalizedNic);
+
+        if (!normalizedEmail.equalsIgnoreCase(existing.getEmail())) {
+            userRepository.updateEmail(connection, userId, normalizedEmail);
+            existing.setEmail(normalizedEmail);
+        }
+        customerRepository.updateProfile(connection, existing);
+
+        K2639217_Customer refreshed = customerRepository.getFullProfile(connection, userId);
+        sessionManager.refreshCustomer(refreshed);
+        return refreshed;
+    }
+
+    /** Changes the authenticated user's password in a service-owned transaction. */
+    public boolean changePassword(long userId, String currentPassword,
+                                  String newPassword, String confirmNewPassword) throws SQLException {
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                boolean changed = changePassword(connection, userId, currentPassword, newPassword, confirmNewPassword);
+                if (changed) {
+                    connection.commit();
+                } else {
+                    connection.rollback();
+                }
+                return changed;
+            } catch (SQLException | RuntimeException ex) {
+                connection.rollback();
+                throw ex;
+            }
+        }
+    }
+
+    /** Changes the authenticated user's password after verifying current password. */
+    public boolean changePassword(Connection connection, long userId, String currentPassword,
+                                  String newPassword, String confirmNewPassword) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        if (sessionManager.isGuest() || sessionManager.getUserId() != userId) {
+            throw new SecurityException("Unauthorized password change attempt.");
+        }
+        if (newPassword == null || !newPassword.equals(confirmNewPassword) || !isValidPassword(newPassword)) {
+            return false;
+        }
         K2639217_User user = userRepository.findById(connection, userId);
-        if (user == null) {
-            return false; // User not found
+        if (user == null || !verifyPassword(user, currentPassword)) {
+            return false;
         }
-
-        // Verify current password
-        if (!verifyPassword(user, currentPassword)) {
-            return false; // Incorrect current password
-        }
-
-        // Hash the new password
-        String newPasswordHash = BCrypt.hashpw(newPassword, BCrypt.gensalt(BCRYPT_WORK_FACTOR));
-
-        // Update the password hash in the database
-        try {
-            customerRepository.updatePasswordHash(connection, userId, newPasswordHash);
-            return true;
-        } catch (SQLException e) {
-            return false; // Password change failed
-        }
+        String newHash = BCrypt.hashpw(newPassword, BCrypt.gensalt(BCRYPT_WORK_FACTOR));
+        customerRepository.updatePasswordHash(connection, userId, newHash);
+        return true;
     }
 
-    /**
-     * Check if the account is active.
-     * 
-     * @param user User object
-     * @return true if account is active, false otherwise
-     */
-    private boolean isAccountActive(K2639217_User user) {
-        return user != null && user.isActive();
+    public boolean isEmailExistsExcluding(Connection connection, String email, String currentEmail) throws SQLException {
+        if (email == null) {
+            return false;
+        }
+        String normalizedEmail = email.toLowerCase().trim();
+        if (userRepository.isEmailExists(connection, normalizedEmail)) {
+            return currentEmail == null || !normalizedEmail.equals(currentEmail.toLowerCase().trim());
+        }
+        return false;
     }
 
-    /**
-     * Verify a plain text password against the stored BCrypt hash.
-     * 
-     * @param user User object (password hash must be set in the user object by the caller)
-     * @param plainTextPassword Password to verify
-     * @return true if password matches, false otherwise
-     */
     private boolean verifyPassword(K2639217_User user, String plainTextPassword) {
-        if (user == null || user.getPasswordHash() == null) {
+        if (user == null || user.getPasswordHash() == null || plainTextPassword == null) {
+            return false;
+        }
+        if (plainTextPassword.getBytes(StandardCharsets.UTF_8).length > MAX_BCRYPT_BYTES) {
             return false;
         }
         return BCrypt.checkpw(plainTextPassword, user.getPasswordHash());
     }
 
-    /**
-     * Check if NIC format is valid.
-     * Old format: 9 digits followed by V or X (e.g., 12345678V)
-     * New format: 12 digits (e.g., 123456789012)
-     * 
-     * @param nic NIC to validate
-     * @return true if NIC format is valid
-     */
     public static boolean isValidNic(String nic) {
-        if (nic == null || nic.length() < 9) {
+        if (nic == null) {
             return false;
         }
-        // Old format: 9 characters, last is V or X
-        if (nic.length() == 9) {
-            return nic.matches("\\d{8}[VxX]");
-        }
-        // New format: 12 digits
-        if (nic.length() == 12) {
-            return nic.matches("\\d{12}");
-        }
-        return false;
+        String trimmed = nic.trim();
+        return trimmed.matches("\\d{9}[vVxX]") || trimmed.matches("\\d{12}");
     }
 
-    /**
-     * Normalize Sri Lankan mobile number to +94 format.
-     * - Accepts 10-digit format (e.g., 7712345678 -> +947712345678)
-     * - Accepts +94 format (e.g., +947712345678 stays as-is)
-     * - Rejects invalid formats
-     * 
-     * @param contactNumber Contact number to normalize
-     * @return Normalized +94 format number, or null if invalid
-     */
+    public static String normalizeNic(String nic) {
+        return nic == null ? null : nic.trim().toUpperCase();
+    }
+
     public static String normalizeSriLankanMobile(String contactNumber) {
         if (contactNumber == null) {
             return null;
         }
-        // Remove any whitespace
-        contactNumber = contactNumber.trim().replaceAll("\\s", "");
-        
-        // If already in +94 format, validate and return
-        if (contactNumber.startsWith("+94")) {
-            if (contactNumber.length() == 13 && contactNumber.substring(3).matches("\\d{10}")) {
-                return contactNumber;
-            }
-            return null;
+        String cleaned = contactNumber.trim().replaceAll("\\s+", "");
+        if (cleaned.matches("\\+947\\d{8}")) {
+            return cleaned;
         }
-        
-        // If 10-digit format, prepend +94
-        if (contactNumber.matches("\\d{10}")) {
-            return "+94" + contactNumber;
+        if (cleaned.matches("07\\d{8}")) {
+            return "+94" + cleaned.substring(1);
         }
-        
         return null;
     }
 
-    /**
-     * Check if password meets strength requirements.
-     * - Minimum 8 characters
-     * - At least one uppercase letter
-     * - At least one lowercase letter
-     * - At least one digit
-     * - At least one special character
-     * - Maximum 72 UTF-8 bytes (BCrypt limit)
-     * 
-     * @param password Password to validate
-     * @return true if password is strong enough
-     */
-    private boolean isValidPassword(String password) {
+    public static boolean isValidPassword(String password) {
         if (password == null || password.length() < 8) {
             return false;
         }
-        // At least one uppercase letter
-        boolean hasUpper = password.matches(".*[A-Z].*");
-        // At least one lowercase letter
-        boolean hasLower = password.matches(".*[a-z].*");
-        // At least one digit
-        boolean hasDigit = password.matches(".*\\d.*");
-        // At least one special character
-        boolean hasSpecial = password.matches(".*[!@#$%^&*()_+\\-=\\|;:'\",.<>\\/?`~].*");
-        // BCrypt limit: 72 UTF-8 bytes
-        if (password.length() > 72) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_BCRYPT_BYTES) {
             return false;
         }
+        boolean hasUpper = password.matches(".*[A-Z].*");
+        boolean hasLower = password.matches(".*[a-z].*");
+        boolean hasDigit = password.matches(".*\\d.*");
+        boolean hasSpecial = password.matches(".*[!@#$%^&*()_+\\-=\\[\\]{};':\"\\\\|,.<>/?`~].*");
         return hasUpper && hasLower && hasDigit && hasSpecial;
     }
 
-    /**
-     * Check if email format is valid.
-     * - Maximum 254 characters
-     * - Contains @ symbol
-     * - Has valid domain format
-     * 
-     * @param email Email to validate
-     * @return true if email format is valid
-     */
-    private boolean isValidEmail(String email) {
+    public static boolean isValidEmail(String email) {
         if (email == null) {
             return false;
         }
-        if (email.length() > 254) {
+        String trimmed = email.trim();
+        if (trimmed.length() > 254 || trimmed.isEmpty()) {
             return false;
         }
-        return email.contains("@") && email.indexOf('@') > 0 && email.lastIndexOf('@') < email.length() - 1;
+        int at = trimmed.indexOf('@');
+        return at > 0 && at == trimmed.lastIndexOf('@') && at < trimmed.length() - 1
+                && trimmed.indexOf('.', at) > at + 1;
     }
 
-    /**
-     * Check if email is a duplicate, excluding the current customer's own email.
-     * 
-     * @param connection Active JDBC connection
-     * @param email Email to check for duplicates
-     * @param currentEmail Current customer's email (to exclude from duplicate check)
-     * @return true if email is a duplicate, false otherwise
-     * @throws SQLException if a database access error occurs
-     */
-    public boolean isEmailExistsExcluding(Connection connection, String email, String currentEmail) throws SQLException {
-        String normalizedEmail = email.toLowerCase().trim();
-        // Check if the normalized email exists
-        if (userRepository.isEmailExists(connection, normalizedEmail)) {
-            // Exclude current customer's own email
-            if (currentEmail != null && normalizedEmail.equals(currentEmail.toLowerCase().trim())) {
-                return false;
-            }
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Check if full name meets requirements.
-     * - Minimum 2 characters
-     * - Maximum 100 characters
-     * - Contains only letters, spaces, hyphens, and apostrophes
-     * 
-     * @param fullName Full name to validate
-     * @return true if full name is valid
-     */
     public static boolean isValidFullName(String fullName) {
-        if (fullName == null || fullName.length() < 2 || fullName.length() > 100) {
+        if (fullName == null) {
             return false;
         }
-        // Allow letters, spaces, hyphens, and apostrophes
-        return fullName.matches("^[a-zA-Z][a-zA-Z'\\s-]{1,99}$");
+        String trimmed = fullName.trim();
+        if (trimmed.length() < 2 || trimmed.length() > 100) {
+            return false;
+        }
+        return trimmed.matches("^[a-zA-Z][a-zA-Z'\\s-]{1,99}$");
     }
 
-    /**
-     * Check if a NIC is already registered in the database.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param nic NIC to check
-     * @return true if NIC already exists, false otherwise
-     * @throws SQLException if a database access error occurs
-     */
-    private boolean isNicExists(Connection connection, String nic) throws SQLException {
-        return customerRepository.isNicExists(connection, nic);
+    private Connection openConnection() throws SQLException {
+        if (connectionFactory != null) {
+            return connectionFactory.getConnection();
+        }
+        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
+        config.load();
+        return new K2639217_DatabaseConnection(config).getConnection();
     }
 }

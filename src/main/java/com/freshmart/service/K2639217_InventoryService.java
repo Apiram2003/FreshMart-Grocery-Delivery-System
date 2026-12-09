@@ -1,402 +1,360 @@
 package com.freshmart.service;
 
+import com.freshmart.database.K2639217_DatabaseConfig;
+import com.freshmart.database.K2639217_DatabaseConnection;
 import com.freshmart.model.K2639217_Product;
 import com.freshmart.model.K2639217_StockMovement;
-import com.freshmart.model.K2639217_Category;
+import com.freshmart.model.K2639217_StockMovement.MovementType;
 import com.freshmart.repository.K2639217_ProductRepository;
 import com.freshmart.repository.K2639217_StockMovementRepository;
+import com.freshmart.session.K2639217_SessionManager;
+
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
-import javax.swing.JOptionPane;
+import java.util.Objects;
 
 /**
- * Service layer for inventory management operations.
- * Enforces administrator authorization and business rules.
- * Handles stock changes, threshold updates, manual overrides, and movement history.
- * 
- * @author Student K2639217
- * @version 1.0.0
+ * Service layer for inventory management operations (M05).
+ * Enforces administrator RBAC via {@link K2639217_SessionManager},
+ * atomic row-locked transactions, restrictive-only manual overrides,
+ * and immutable stock movement audit tracking.
  */
 public class K2639217_InventoryService {
 
     private final K2639217_ProductRepository productRepository;
     private final K2639217_StockMovementRepository movementRepository;
+    private final K2639217_SessionManager sessionManager;
+    private final K2639217_DatabaseConnection connectionFactory;
 
     public K2639217_InventoryService(K2639217_ProductRepository productRepository,
-                                       K2639217_StockMovementRepository movementRepository) {
-        this.productRepository = productRepository;
-        this.movementRepository = movementRepository;
+                                     K2639217_StockMovementRepository movementRepository) {
+        this(productRepository, movementRepository, K2639217_SessionManager.getInstance(), null);
     }
 
-    /**
-     * Perform stock increase (Stock In).
-     * Increases existing stock by the specified quantity.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code (e.g., VEG0001)
-     * @param quantity The quantity to add (must be positive whole number)
-     * @param reason The reason for the stock increase
-     * @param administrator The authenticated administrator performing the action
-     * @return true if successful, false if validation failed
-     * @throws SQLException if a database access error occurs
-     */
+    public K2639217_InventoryService(K2639217_ProductRepository productRepository,
+                                     K2639217_StockMovementRepository movementRepository,
+                                     K2639217_SessionManager sessionManager) {
+        this(productRepository, movementRepository, sessionManager, null);
+    }
+
+    public K2639217_InventoryService(K2639217_ProductRepository productRepository,
+                                     K2639217_StockMovementRepository movementRepository,
+                                     K2639217_SessionManager sessionManager,
+                                     K2639217_DatabaseConnection connectionFactory) {
+        this.productRepository = Objects.requireNonNull(productRepository, "ProductRepository must not be null.");
+        this.movementRepository = Objects.requireNonNull(movementRepository, "StockMovementRepository must not be null.");
+        this.sessionManager = Objects.requireNonNull(sessionManager, "SessionManager must not be null.");
+        this.connectionFactory = connectionFactory;
+    }
+
+    // -------------------------------------------------------------------------
+    // Service-owned transaction overloads
+    // -------------------------------------------------------------------------
+
+    public boolean stockIn(String productCode, int quantity, String reason) throws SQLException {
+        return executeInTransaction(conn -> stockIn(conn, productCode, quantity, reason));
+    }
+
+    public boolean stockOut(String productCode, int quantity, String reason) throws SQLException {
+        return executeInTransaction(conn -> stockOut(conn, productCode, quantity, reason));
+    }
+
+    public boolean adjustStock(String productCode, int newQuantity, String reason) throws SQLException {
+        return executeInTransaction(conn -> adjustStock(conn, productCode, newQuantity, reason));
+    }
+
+    public boolean updateThreshold(String productCode, int newThreshold) throws SQLException {
+        return executeInTransaction(conn -> updateThreshold(conn, productCode, newThreshold));
+    }
+
+    public boolean setManualStockStatusOverride(String productCode, String overrideStatus) throws SQLException {
+        return executeInTransaction(conn -> setManualStockStatusOverride(conn, productCode, overrideStatus));
+    }
+
+    public boolean resetStockStatus(String productCode) throws SQLException {
+        return executeInTransaction(conn -> resetStockStatus(conn, productCode));
+    }
+
+    public K2639217_Product findProductByCode(String productCode) throws SQLException {
+        sessionManager.requireAdministrator();
+        try (Connection connection = openConnection()) {
+            return productRepository.findByCode(connection, productCode);
+        }
+    }
+
+    public List<K2639217_StockMovement> getMovementHistory(long productId, String categoryCode,
+                                                           String movementType, LocalDateTime fromDate,
+                                                           LocalDateTime toDate) throws SQLException {
+        sessionManager.requireAdministrator();
+        try (Connection connection = openConnection()) {
+            return getMovementHistory(connection, productId, categoryCode, movementType, fromDate, toDate);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Caller-owned transaction methods
+    // -------------------------------------------------------------------------
+
     public boolean stockIn(Connection connection, String productCode, int quantity,
-                          String reason, String administrator) throws SQLException {
-        // Authorize administrator - check administrator name is provided
-        if (administrator == null || administrator.trim().isEmpty()) {
-            JOptionPane.showMessageDialog(null, "Administrator authorization required.", 
-                    "Authorization Error", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
+                           String reason, String ignoredAdmin) throws SQLException {
+        return stockIn(connection, productCode, quantity, reason);
+    }
+
+    public boolean stockIn(Connection connection, String productCode, int quantity,
+                           String reason) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
 
         if (quantity <= 0) {
-            JOptionPane.showMessageDialog(null, "Stock quantity must be a positive whole number.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
+            throw new IllegalArgumentException("Stock In quantity must be a positive whole number.");
         }
-
         if (reason == null || reason.trim().isEmpty()) {
-            JOptionPane.showMessageDialog(null, "Reason is required for stock movement.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
+            throw new IllegalArgumentException("Reason is required for Stock In.");
         }
 
-        // Lock the product row for update
-        K2639217_Product product = productRepository.findProductLocked(connection, productCode);
-        if (product == null) {
-            JOptionPane.showMessageDialog(null, "Product not found with code: " + productCode, 
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
-
-        // Read current quantity within transaction
+        K2639217_Product product = requireLockedProduct(connection, productCode);
         int currentQuantity = product.getStockQuantity();
-        int lowStockThreshold = product.getLowStockThreshold();
-
-        // Update quantity
-        int newQuantity = currentQuantity + quantity;
-
-        // Validate new quantity is not negative (should never happen with positive addition)
-        if (newQuantity < 0) {
-            JOptionPane.showMessageDialog(null, "Stock quantity cannot be negative.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
+        int newQuantity;
+        try {
+            newQuantity = Math.addExact(currentQuantity, quantity);
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException("Stock quantity overflow.", ex);
         }
 
-        // Update product quantity and stock status
         product.setStockQuantity(newQuantity);
-        product.setStockStatus(computeStockStatus(newQuantity, lowStockThreshold));
+        product.setStockStatus(product.computeEffectiveStockStatus());
+        productRepository.updateStockState(connection, product);
 
-        // Update product in database
-        productRepository.updateProduct(connection, product);
-
-        // Create stock movement record
-        K2639217_StockMovement movement = new K2639217_StockMovement();
-        movement.setProductId(product.getProductId());
-        movement.setProductCode(product.getProductCode());
-        movement.setProductName(product.getProductName());
-        movement.setCategoryCode(product.getCategory().getCodePrefix());
-        movement.setMovementType(K2639217_StockMovement.MovementType.STOCK_IN);
-        movement.setPreviousQuantity(currentQuantity);
-        movement.setQuantityChange(quantity);
-        movement.setNewQuantity(newQuantity);
-        movement.setReason(reason);
-        movement.setAdministrator(administrator);
-        movement.setTimestamp(java.time.LocalDateTime.now());
-
-        movementRepository.insertMovement(connection, movement);
-
+        recordMovement(connection, product, MovementType.STOCK_IN,
+                currentQuantity, quantity, newQuantity, reason.trim());
         return true;
     }
 
-    /**
-     * Perform stock decrease (Stock Out).
-     * Decreases existing stock by the specified quantity.
-     * Rejects quantities exceeding available stock.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code (e.g., VEG0001)
-     * @param quantity The quantity to remove (must be positive whole number, <= available stock)
-     * @param reason The reason for the stock decrease
-     * @param administrator The authenticated administrator performing the action
-     * @return true if successful, false if validation failed
-     * @throws SQLException if a database access error occurs
-     */
     public boolean stockOut(Connection connection, String productCode, int quantity,
-                           String reason, String administrator) throws SQLException {
-        // Authorize administrator - check administrator name is provided
-        if (administrator == null || administrator.trim().isEmpty()) {
-            JOptionPane.showMessageDialog(null, "Administrator authorization required.", 
-                    "Authorization Error", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
+                            String reason, String ignoredAdmin) throws SQLException {
+        return stockOut(connection, productCode, quantity, reason);
+    }
+
+    public boolean stockOut(Connection connection, String productCode, int quantity,
+                            String reason) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
 
         if (quantity <= 0) {
-            JOptionPane.showMessageDialog(null, "Stock quantity must be a positive whole number.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
+            throw new IllegalArgumentException("Stock Out quantity must be a positive whole number.");
         }
-
         if (reason == null || reason.trim().isEmpty()) {
-            JOptionPane.showMessageDialog(null, "Reason is required for stock movement.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
+            throw new IllegalArgumentException("Reason is required for Stock Out.");
         }
 
-        // Lock the product row for update
-        K2639217_Product product = productRepository.findProductLocked(connection, productCode);
-        if (product == null) {
-            JOptionPane.showMessageDialog(null, "Product not found with code: " + productCode, 
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
-
-        // Read current quantity within transaction
+        K2639217_Product product = requireLockedProduct(connection, productCode);
         int currentQuantity = product.getStockQuantity();
-
-        // Validate sufficient stock
         if (quantity > currentQuantity) {
-            JOptionPane.showMessageDialog(null, "Insufficient stock. Available: " + currentQuantity, 
-                    "Insufficient Stock", JOptionPane.ERROR_MESSAGE);
-            return false;
+            throw new IllegalArgumentException("Insufficient stock. Available: " + currentQuantity);
         }
 
-        // Update quantity
         int newQuantity = currentQuantity - quantity;
-
-        // Validate new quantity is not negative
-        if (newQuantity < 0) {
-            JOptionPane.showMessageDialog(null, "Stock quantity cannot be negative.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
-
-        // Update product quantity and stock status
         product.setStockQuantity(newQuantity);
-        product.setStockStatus(computeStockStatus(newQuantity, product.getLowStockThreshold()));
+        product.setStockStatus(product.computeEffectiveStockStatus());
+        productRepository.updateStockState(connection, product);
 
-        // Update product in database
-        productRepository.updateProduct(connection, product);
-
-        // Create stock movement record
-        K2639217_StockMovement movement = new K2639217_StockMovement();
-        movement.setProductId(product.getProductId());
-        movement.setProductCode(product.getProductCode());
-        movement.setProductName(product.getProductName());
-        movement.setCategoryCode(product.getCategory().getCodePrefix());
-        movement.setMovementType(K2639217_StockMovement.MovementType.STOCK_OUT);
-        movement.setPreviousQuantity(currentQuantity);
-        movement.setQuantityChange(-quantity); // Negative for stock out
-        movement.setNewQuantity(newQuantity);
-        movement.setReason(reason);
-        movement.setAdministrator(administrator);
-        movement.setTimestamp(java.time.LocalDateTime.now());
-
-        movementRepository.insertMovement(connection, movement);
-
+        recordMovement(connection, product, MovementType.STOCK_OUT,
+                currentQuantity, -quantity, newQuantity, reason.trim());
         return true;
     }
 
-    /**
-     * Perform stock adjustment.
-     * Administrator enters the actual corrected stock quantity.
-     * Calculates the signed difference automatically.
-     * Do not create a movement when quantity has not changed.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code (e.g., VEG0001)
-     * @param newQuantity The corrected stock quantity (must be non-negative)
-     * @param reason The reason for the adjustment
-     * @param administrator The authenticated administrator performing the action
-     * @return true if successful, false if validation failed
-     * @throws SQLException if a database access error occurs
-     */
     public boolean adjustStock(Connection connection, String productCode, int newQuantity,
-                               String reason, String administrator) throws SQLException {
-        // Authorize administrator - check administrator name is provided
-        if (administrator == null || administrator.trim().isEmpty()) {
-            JOptionPane.showMessageDialog(null, "Administrator authorization required.", 
-                    "Authorization Error", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
+                               String reason, String ignoredAdmin) throws SQLException {
+        return adjustStock(connection, productCode, newQuantity, reason);
+    }
+
+    public boolean adjustStock(Connection connection, String productCode, int newQuantity,
+                               String reason) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
 
         if (newQuantity < 0) {
-            JOptionPane.showMessageDialog(null, "Corrected quantity must be non-negative.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
+            throw new IllegalArgumentException("Adjusted stock quantity must be non-negative.");
         }
-
         if (reason == null || reason.trim().isEmpty()) {
-            JOptionPane.showMessageDialog(null, "Reason is required for stock adjustment.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
+            throw new IllegalArgumentException("Reason is required for stock adjustment.");
         }
 
-        // Lock the product row for update
-        K2639217_Product product = productRepository.findProductLocked(connection, productCode);
-        if (product == null) {
-            JOptionPane.showMessageDialog(null, "Product not found with code: " + productCode, 
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
-
-        // Read current quantity within transaction
+        K2639217_Product product = requireLockedProduct(connection, productCode);
         int currentQuantity = product.getStockQuantity();
-
-        // Calculate signed difference
         int quantityChange = newQuantity - currentQuantity;
-
-        // Update product quantity and stock status
-        product.setStockQuantity(newQuantity);
-        product.setStockStatus(computeStockStatus(newQuantity, product.getLowStockThreshold()));
-
-        // Update product in database
-        productRepository.updateProduct(connection, product);
-
-        // Create stock movement record only if quantity has changed
-        if (quantityChange != 0) {
-            K2639217_StockMovement movement = new K2639217_StockMovement();
-            movement.setProductId(product.getProductId());
-            movement.setProductCode(product.getProductCode());
-            movement.setProductName(product.getProductName());
-            movement.setCategoryCode(product.getCategory().getCodePrefix());
-            movement.setMovementType(K2639217_StockMovement.MovementType.ADJUSTMENT);
-            movement.setPreviousQuantity(currentQuantity);
-            movement.setQuantityChange(quantityChange);
-            movement.setNewQuantity(newQuantity);
-            movement.setReason(reason);
-            movement.setAdministrator(administrator);
-            movement.setTimestamp(java.time.LocalDateTime.now());
-
-            movementRepository.insertMovement(connection, movement);
+        if (quantityChange == 0) {
+            throw new IllegalArgumentException("Adjustment rejected: quantity has not changed.");
         }
 
+        product.setStockQuantity(newQuantity);
+        product.setStockStatus(product.computeEffectiveStockStatus());
+        productRepository.updateStockState(connection, product);
+
+        recordMovement(connection, product, MovementType.ADJUSTMENT,
+                currentQuantity, quantityChange, newQuantity, reason.trim());
         return true;
     }
 
-    /**
-     * Update low-stock threshold for a product.
-     * Recalculates automatic stock status after threshold update.
-     * Manual stock status overrides are preserved unless explicitly reset.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code (e.g., VEG0001)
-     * @param newThreshold The new low-stock threshold (must be non-negative)
-     * @param administrator The authenticated administrator performing the action
-     * @return true if successful, false if validation failed
-     * @throws SQLException if a database access error occurs
-     */
     public boolean updateThreshold(Connection connection, String productCode, int newThreshold,
-                                   String administrator) throws SQLException {
-        // Authorize administrator - check administrator name is provided
-        if (administrator == null || administrator.trim().isEmpty()) {
-            JOptionPane.showMessageDialog(null, "Administrator authorization required.", 
-                    "Authorization Error", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
+                                   String ignoredAdmin) throws SQLException {
+        return updateThreshold(connection, productCode, newThreshold);
+    }
+
+    public boolean updateThreshold(Connection connection, String productCode,
+                                   int newThreshold) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
 
         if (newThreshold < 0) {
-            JOptionPane.showMessageDialog(null, "Threshold must be non-negative.", 
-                    "Validation Error", JOptionPane.ERROR_MESSAGE);
-            return false;
+            throw new IllegalArgumentException("Low-stock threshold must be non-negative.");
         }
 
-        // Lock the product row for update
-        K2639217_Product product = productRepository.findProductLocked(connection, productCode);
-        if (product == null) {
-            JOptionPane.showMessageDialog(null, "Product not found with code: " + productCode, 
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
-
-        // Update threshold and recalculate stock status
+        K2639217_Product product = requireLockedProduct(connection, productCode);
         product.setLowStockThreshold(newThreshold);
-        product.setStockStatus(computeStockStatus(product.getStockQuantity(), newThreshold));
-
-        // Update product in database
-        productRepository.updateProduct(connection, product);
-
+        product.setStockStatus(product.computeEffectiveStockStatus());
+        productRepository.updateStockState(connection, product);
         return true;
     }
 
     /**
-     * Reset manual stock status override.
-     * Clears any manual override and recalculates automatic stock status
-     * based on current quantity and threshold.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productCode The product code (e.g., VEG0001)
-     * @param administrator The authenticated administrator performing the action
-     * @return true if successful, false if validation failed
-     * @throws SQLException if a database access error occurs
+     * Sets a persistent manual stock status override that can only make availability more restrictive.
      */
+    public boolean setManualStockStatusOverride(Connection connection, String productCode,
+                                                String overrideStatus) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
+
+        if (overrideStatus == null || overrideStatus.isBlank()) {
+            throw new IllegalArgumentException("Manual override status must not be empty.");
+        }
+
+        K2639217_Product product = requireLockedProduct(connection, productCode);
+        int naturalRank = naturalStatusRank(product.getStockQuantity(), product.getLowStockThreshold());
+        int overrideRank = parseOverrideRank(overrideStatus);
+        if (overrideRank > naturalRank) {
+            throw new IllegalArgumentException(
+                    "Manual stock status override can only make availability more restrictive.");
+        }
+
+        product.setManualStockStatusOverride(K2639217_Product.fromDbStockStatus(
+                K2639217_Product.toDbStockStatus(overrideStatus)));
+        product.setStockStatus(product.computeEffectiveStockStatus());
+        productRepository.updateStockState(connection, product);
+        return true;
+    }
+
     public boolean resetStockStatus(Connection connection, String productCode,
-                                    String administrator) throws SQLException {
-        // Authorize administrator - check administrator name is provided
-        if (administrator == null || administrator.trim().isEmpty()) {
-            JOptionPane.showMessageDialog(null, "Administrator authorization required.", 
-                    "Authorization Error", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
+                                    String ignoredAdmin) throws SQLException {
+        return resetStockStatus(connection, productCode);
+    }
 
-        // Lock the product row for update
-        K2639217_Product product = productRepository.findProductLocked(connection, productCode);
-        if (product == null) {
-            JOptionPane.showMessageDialog(null, "Product not found with code: " + productCode, 
-                    "Product Not Found", JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
+    /** Clears any stored manual override and recalculates automatic stock status. */
+    public boolean resetStockStatus(Connection connection, String productCode) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
 
-        // Reset manual override: recalculate automatic stock status
-        // The stock status is now based purely on quantity vs threshold
-        product.setStockStatus(computeStockStatus(product.getStockQuantity(), product.getLowStockThreshold()));
-
-        // Update product in database
-        productRepository.updateProduct(connection, product);
-
+        K2639217_Product product = requireLockedProduct(connection, productCode);
+        product.setManualStockStatusOverride(null);
+        product.setStockStatus(product.computeEffectiveStockStatus());
+        productRepository.updateStockState(connection, product);
         return true;
     }
 
-    /**
-     * Get stock movement history with optional filters.
-     * 
-     * @param connection Active JDBC connection (caller-owned transaction)
-     * @param productId Filter by product ID (or 0 for all products)
-     * @param categoryCode Filter by category code (or null for all categories)
-     * @param movementType Filter by movement type (or null for all types)
-     * @return List of stock movements
-     * @throws SQLException if a database access error occurs
-     */
-    public java.util.List<K2639217_StockMovement> getMovementHistory(Connection connection,
-                                                                    long productId, String categoryCode, String movementType) throws SQLException {
-        // Delegate to repository with appropriate filtering
-        if (productId > 0) {
-            return movementRepository.findMovementsByProduct(connection, productId);
-        } else if (categoryCode != null && !categoryCode.isEmpty()) {
-            return movementRepository.findMovementsByCategory(connection, categoryCode);
-        } else if (movementType != null && !movementType.isEmpty()) {
-            return movementRepository.findMovementsByType(connection, movementType);
-        } else {
-            return movementRepository.findAllMovements(connection);
+    public List<K2639217_StockMovement> getMovementHistory(Connection connection, long productId,
+                                                           String categoryCode, String movementType) throws SQLException {
+        return getMovementHistory(connection, productId, categoryCode, movementType, null, null);
+    }
+
+    public List<K2639217_StockMovement> getMovementHistory(Connection connection, long productId,
+                                                           String categoryCode, String movementType,
+                                                           LocalDateTime fromDate, LocalDateTime toDate) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
+
+        List<K2639217_StockMovement> movements = movementRepository.findMovements(
+                connection, productId > 0 ? productId : null, categoryCode, movementType);
+
+        if (fromDate != null) {
+            movements.removeIf(m -> m.getTimestamp() != null && m.getTimestamp().isBefore(fromDate));
+        }
+        if (toDate != null) {
+            movements.removeIf(m -> m.getTimestamp() != null && m.getTimestamp().isAfter(toDate));
+        }
+        return movements;
+    }
+
+    private K2639217_Product requireLockedProduct(Connection connection, String productCode) throws SQLException {
+        if (productCode == null || productCode.isBlank()) {
+            throw new IllegalArgumentException("Product code is required.");
+        }
+        K2639217_Product product = productRepository.findProductLocked(connection, productCode.trim());
+        if (product == null) {
+            throw new IllegalArgumentException("Product not found with code: " + productCode);
+        }
+        return product;
+    }
+
+    private void recordMovement(Connection connection, K2639217_Product product, MovementType type,
+                                int previousQty, int signedChange, int newQty, String reason) throws SQLException {
+        K2639217_StockMovement movement = new K2639217_StockMovement();
+        movement.setProductId(product.getProductId());
+        movement.setProductCode(product.getProductCode());
+        movement.setProductName(product.getProductName());
+        movement.setCategoryCode(product.getCategory() != null ? product.getCategory().getCodePrefix() : null);
+        movement.setMovementType(type);
+        movement.setPreviousQuantity(previousQty);
+        movement.setQuantityChange(signedChange);
+        movement.setNewQuantity(newQty);
+        movement.setReason(reason);
+        movement.setResponsibleUserId(sessionManager.getUserId());
+        movement.setAdministrator(sessionManager.getActorIdentifier());
+        movementRepository.insertMovement(connection, movement);
+    }
+
+    private static int naturalStatusRank(int quantity, int threshold) {
+        if (quantity <= 0) return 0;
+        if (quantity <= threshold) return 1;
+        return 2;
+    }
+
+    private static int parseOverrideRank(String status) {
+        String normalized = status.trim().toUpperCase().replace(' ', '_');
+        switch (normalized) {
+            case "OUT_OF_STOCK": return 0;
+            case "LOW_STOCK": return 1;
+            case "IN_STOCK": return 2;
+            default: throw new IllegalArgumentException("Invalid stock status override: " + status);
         }
     }
 
-    /**
-     * Compute stock status based on quantity and threshold.
-     * 
-     * @param quantity The stock quantity
-     * @param threshold The low-stock threshold
-     * @return "In Stock", "Low Stock", or "Out of Stock"
-     */
-    private String computeStockStatus(int quantity, int threshold) {
-        if (quantity <= 0) {
-            return "Out of Stock";
-        } else if (quantity <= threshold) {
-            return "Low Stock";
-        } else {
-            return "In Stock";
+    @FunctionalInterface
+    private interface SqlWork {
+        boolean run(Connection connection) throws SQLException;
+    }
+
+    private boolean executeInTransaction(SqlWork work) throws SQLException {
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                boolean result = work.run(connection);
+                connection.commit();
+                return result;
+            } catch (SQLException | RuntimeException ex) {
+                connection.rollback();
+                throw ex;
+            }
         }
+    }
+
+    private Connection openConnection() throws SQLException {
+        if (connectionFactory != null) {
+            return connectionFactory.getConnection();
+        }
+        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
+        config.load();
+        return new K2639217_DatabaseConnection(config).getConnection();
     }
 }

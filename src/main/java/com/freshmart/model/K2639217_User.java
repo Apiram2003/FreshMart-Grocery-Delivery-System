@@ -1,61 +1,52 @@
 package com.freshmart.model;
 
+import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
- * Base class for all user types in FreshMart.
- * Encapsulates common user attributes and enforces role-based invariants.
- * Maps to the {@code users} database table.
- * 
- * @see K2639217_Administrator
- * @see K2639217_Customer
+ * Abstract base class for persistent user entities in FreshMart.
+ * Maps to the {@code users} table (id, username, email, password_hash, role, create_ts, update_ts).
  */
-public class K2639217_User {
+public abstract class K2639217_User {
 
-    /** Unique identifier. */
+    /** Unique identifier (users.id). */
     long id;
 
-    /** Email address. */
+    /** Email address (users.email). */
     String email;
 
-    /** Login username. */
+    /** Login username (users.username). */
     String username;
 
-    /** User role. */
+    /** User role (users.role). */
     K2639217_Role role;
 
-    /** Whether the user account is active. */
-    boolean active;
+    /** Transient active flag (users table has no active column; persistent users are active). */
+    boolean active = true;
 
-    /** Password hash (BCrypt). Set by authentication service during registration. */
+    /** Password hash (BCrypt) - used during registration/authentication only. */
     String passwordHash;
 
-    /**
-     * Default constructor. Sets role to CUSTOMER.
-     */
-    public K2639217_User() {
-        this.role = K2639217_Role.CUSTOMER;
+    /** Creation timestamp (users.create_ts). */
+    LocalDateTime createTs;
+
+    /** Last update timestamp (users.update_ts). */
+    LocalDateTime updateTs;
+
+    protected K2639217_User() {
         this.active = true;
     }
 
-    /**
-     * Parameterized constructor.
-     * 
-     * @param id Unique identifier
-     * @param email Email address
-     * @param username Login username
-     * @param role User role
-     * @param active Whether the user is active
-     */
-    public K2639217_User(long id, String email, String username, K2639217_Role role, boolean active) {
+    protected K2639217_User(long id, String email, String username, K2639217_Role role, boolean active) {
+        if (role == null) {
+            throw new IllegalArgumentException("User role must not be null.");
+        }
         this.id = id;
         this.email = email;
         this.username = username;
         this.role = role;
         this.active = active;
     }
-
-    // Getters and Setters
 
     public long getId() {
         return id;
@@ -86,6 +77,9 @@ public class K2639217_User {
     }
 
     public void setRole(K2639217_Role role) {
+        if (role == null) {
+            throw new IllegalArgumentException("User role must not be null.");
+        }
         this.role = role;
     }
 
@@ -105,12 +99,34 @@ public class K2639217_User {
         this.passwordHash = passwordHash;
     }
 
+    public LocalDateTime getCreateTs() {
+        return createTs;
+    }
+
+    public void setCreateTs(LocalDateTime createTs) {
+        this.createTs = createTs;
+    }
+
+    public LocalDateTime getUpdateTs() {
+        return updateTs;
+    }
+
+    public void setUpdateTs(LocalDateTime updateTs) {
+        this.updateTs = updateTs;
+    }
+
+    public abstract boolean isAdministrator();
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         K2639217_User user = (K2639217_User) o;
-        return id == user.id && active == user.active && Objects.equals(email, user.email) && Objects.equals(username, user.username) && role == user.role;
+        return id == user.id
+                && active == user.active
+                && Objects.equals(email, user.email)
+                && Objects.equals(username, user.username)
+                && role == user.role;
     }
 
     @Override
@@ -118,14 +134,9 @@ public class K2639217_User {
         return Objects.hash(id, email, username, role, active);
     }
 
+    /** Non-sensitive summary string (omits passwordHash, email, and username). */
     @Override
     public String toString() {
-        return "K2639217_User{" +
-                "id=" + id +
-                ", email='" + email + '\'' +
-                ", username='" + username + '\'' +
-                ", role=" + role +
-                ", active=" + active +
-                '}';
+        return getClass().getSimpleName() + "{id=" + id + ", role=" + role + "}";
     }
 }

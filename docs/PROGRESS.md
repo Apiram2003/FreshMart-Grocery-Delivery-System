@@ -208,7 +208,7 @@ db.password=REPLACE_WITH_LOCAL_PASSWORD
 
 db.url=jdbc:mariadb://127.0.0.1:3306/freshmart_db
 db.username=freshmart_app
-db.password=freshmart_app_pwd
+db.password=<REDACTED - stored locally in Git-ignored config/database.properties; rotation required>
 ```
 
 ### Git-Ignore Verification
