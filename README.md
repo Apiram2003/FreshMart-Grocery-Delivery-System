@@ -1,47 +1,154 @@
 # FreshMart Grocery Delivery System
 
-## Project Overview
+## 1. Project Overview
 
-FreshMart is a Java desktop application designed to manage
-grocery products, inventory, customer accounts, delivery
-orders, billing and invoices.
+- **Project Name:** FreshMart Grocery Delivery System
+- **Student ID:** K2639217
+- **Module:** CI6115 – Programming III (Coursework 2)
+- **Version:** 1.0.0
 
-## Student Information
+FreshMart is a terminal-based (CLI) Java application backed by MariaDB via JDBC for managing grocery products, inventory, customer accounts, shopping carts, category-based billing, delivery orders, cancellations, and PDF invoices.
 
-- Student ID: K2639217
-- Module: CI6115 Programming III
-- Assessment: Coursework 2
+---
 
-## Technologies
+## 2. User Roles
 
-- Java 21 LTS (Java 17 compiler target)
-- Java Swing
-- FlatLaf
-- Apache Maven
-- MariaDB 10.4.32
-- JDBC
-- Visual Studio Code
-- Git and GitHub
+- **Administrator:** Authenticates with username and password to manage products, view fixed categories, manage stock and movement history (including CSV export), manage order status progression, view/export invoices, and view the administrator dashboard.
+- **Customer:** Registers and authenticates with email and password to browse/search products, manage a persistent shopping cart, place Cash on Delivery (COD) orders, view order history, cancel eligible orders, view/export invoices, manage profile/password, and view the customer dashboard.
+- **Guest:** Browses/searches active products and manages a temporary in-memory shopping cart (transferred to a customer account upon sign-in or registration).
 
-## Current Development Status
+---
 
-- Development environment configured
-- Maven project initialized
-- Project dependencies configured
-- Local database created
-- Initial Java Swing application implemented
-- Initial application launch verified
+## 3. Functional Modules
 
-## Run Application
+- **M01:** Authentication & Session Management
+- **M02:** Customer Account & Profile Management
+- **M03:** Product Management (Add, Update, Soft-Delete, Restore, Search)
+- **M04:** Category Management (Read-Only Fixed Coursework Rules)
+- **M05:** Inventory Management, Stock Movements & CSV Export
+- **M06:** Product Browsing, Search, Filtering & Sorting
+- **M07:** Shopping Cart & Guest Cart Transfer
+- **M08:** Delivery Order Management & Scheduling
+- **M09:** Category-Based Billing & Discount Calculation
+- **M10:** Invoice Generation & PDF Export
+- **M11:** Order History & Eligible Cancellation with Stock Restoration
+- **M12:** Order Status Progression & COD Payment Confirmation
+- **M13:** Role-Based Terminal Dashboards
 
-Compile the application:
+---
 
-    mvn clean compile
+## 4. Technology Stack & Architecture
 
-Run the application:
+- **Language & Compiler:** Java (compiler release `17`; tested on OpenJDK Temurin `21.0.13 LTS`)
+- **Build & Test:** Apache Maven (`3.9.16`), JUnit Jupiter (`5.11.4`), JaCoCo (`0.8.12`), Exec Maven Plugin (`3.5.0`)
+- **Database:** MariaDB (`10.4.32-MariaDB`) with `mariadb-java-client` (`3.4.1`) and `slf4j-nop` (`2.0.7`)
+- **Security:** `jbcrypt` (`0.4`) for BCrypt password hashing
+- **PDF Generation:** Apache PDFBox (`3.0.3`)
+- **Architecture:** Layered architecture separated into `cli` (presentation), `service` (business rules & transactions), `repository` (JDBC DAOs), `model` (domain entities & enums), `database` (configuration & connection management), and `session` (singleton session state).
 
-    mvn exec:java
+---
 
-## Project Version
+## 5. System Prerequisites
 
-1.0.0 - Under Development
+- **Java JDK:** JDK 17 or newer (tested with OpenJDK Temurin `21.0.13 LTS`)
+- **Apache Maven:** Maven 3.9+ (tested with `3.9.16`)
+- **MariaDB:** MariaDB `10.4.32` (e.g., via XAMPP)
+
+---
+
+## 6. Database Setup
+
+`database/01_schema.sql` creates the 15 application tables inside the active database, so create `freshmart_db` first and grant privileges to a dedicated least-privilege application user (do not use `root` at runtime):
+
+```sql
+CREATE DATABASE IF NOT EXISTS freshmart_db
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+CREATE USER IF NOT EXISTS 'freshmart_app'@'localhost' IDENTIFIED BY '<LOCAL_PASSWORD>';
+GRANT SELECT, INSERT, UPDATE, DELETE ON freshmart_db.* TO 'freshmart_app'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+Execute the SQL scripts in order against `freshmart_db`:
+
+1. `database/01_schema.sql` (creates all 15 tables, primary keys, foreign keys, and unique constraints)
+2. `database/02_seed_categories.sql` (seeds the 4 fixed coursework categories)
+3. `database/03_seed_delivery_slots.sql` (seeds the 4 delivery time slots)
+
+---
+
+## 7. Database Configuration
+
+Copy the example configuration file and enter your local MariaDB credentials:
+
+```powershell
+Copy-Item config\database.properties.example config\database.properties
+```
+
+Property keys in `config/database.properties`:
+
+```properties
+db.url=jdbc:mariadb://127.0.0.1:3306/freshmart_db
+db.username=freshmart_app
+db.password=REPLACE_WITH_LOCAL_PASSWORD
+```
+
+`config/database.properties` is listed in `.gitignore` and must never be committed.
+
+---
+
+## 8. Administrator Initialization
+
+The application does not include an automatic first-run administrator setup wizard or default administrator SQL seed. On a fresh database, insert an initial `ADMIN` account into `freshmart_db.users` using a **BCrypt** password hash (generated with `org.mindrot.jbcrypt.BCrypt`, e.g., `$2a$12$...`):
+
+```sql
+INSERT INTO freshmart_db.users (username, email, password_hash, role)
+VALUES ('<admin_username>', '<admin_email>', '<bcrypt_hash>', 'ADMIN');
+```
+
+Customer accounts can be created directly through `[2] Customer Registration` in the CLI main menu.
+
+---
+
+## 9. Build, Test & Execution Commands
+
+- **Build and run the full automated test + JaCoCo verification suite:**
+  ```powershell
+  mvn clean verify
+  ```
+  Generates `target/freshmart-1.0.0.jar` and JaCoCo coverage reports in `target/site/jacoco/`.
+- **Compile and start the CLI application:**
+  ```powershell
+  mvn clean compile exec:java
+  ```
+  *(Note: Standalone `java -jar` execution is not configured because runtime dependencies are resolved via Maven `exec:java`.)*
+- **Exit cleanly:** Choose `[0] Exit Application` from the main menu (or `[0] Logout` / `[0] Exit Guest Mode` first when signed in).
+
+---
+
+## 10. Project Structure
+
+```text
+FreshMart-Grocery-Delivery-System/
+├── config/
+│   └── database.properties.example   # Template DB configuration
+├── database/
+│   ├── 01_schema.sql                 # 15-table MariaDB schema
+│   ├── 02_seed_categories.sql        # Fixed Table 1 categories
+│   └── 03_seed_delivery_slots.sql    # 4 delivery time slots
+├── src/
+│   ├── main/java/com/freshmart/      # 64 production classes (cli, database, model, repository, service, session)
+│   └── test/java/com/freshmart/      # 23 JUnit 5 test classes
+├── .gitignore
+├── pom.xml
+└── README.md
+```
+
+---
+
+## 11. Known Limitations
+
+- Initial administrator creation on an empty database requires inserting a BCrypt-hashed `ADMIN` row into `users`.
+- Clean installation from an empty database has not been independently re-executed on a separate machine/database instance in this environment.
+- Live committed `Out for Delivery -> Delivered` and COD payment collection for future-dated orders are enforced by the delivery-date rule (`delivery_date <= current_date` in `Asia/Colombo`) and were verified via automated tests rather than live future-dated commits.
