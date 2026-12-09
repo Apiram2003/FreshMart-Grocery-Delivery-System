@@ -12,7 +12,11 @@ import com.freshmart.session.K2639217_SessionManager;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -26,9 +30,72 @@ public class K2639217_ProductService {
 
     private static final BigDecimal MIN_UNIT_PRICE = new BigDecimal("0.01");
     private static final BigDecimal MAX_UNIT_PRICE = new BigDecimal("999999.99");
+    public static final int DEFAULT_CATALOGUE_PAGE_SIZE = 20;
     private static final Set<String> SUPPORTED_UNITS = Set.of(
             "KG", "PIECE", "LITRE", "PACKET", "BOTTLE", "BOX", "GRAM"
     );
+
+    public enum SortOption {
+        DEFAULT("Default Sequence"),
+        NAME_ASC("Name (A-Z)"),
+        NAME_DESC("Name (Z-A)"),
+        PRICE_ASC("Price (Low to High)"),
+        PRICE_DESC("Price (High to Low)"),
+        STOCK_QTY_DESC("Stock Quantity (High to Low)"),
+        STOCK_QTY_ASC("Stock Quantity (Low to High)");
+
+        private final String displayName;
+
+        SortOption(String displayName) {
+            this.displayName = displayName;
+        }
+
+        public String getDisplayName() {
+            return displayName;
+        }
+
+        @Override
+        public String toString() {
+            return displayName;
+        }
+    }
+
+    public static final class CataloguePage {
+        private final List<K2639217_Product> items;
+        private final int currentPage;
+        private final int pageSize;
+        private final int totalItems;
+        private final int totalPages;
+
+        public CataloguePage(List<K2639217_Product> items, int currentPage, int pageSize,
+                             int totalItems, int totalPages) {
+            this.items = new ArrayList<>(items);
+            this.currentPage = currentPage;
+            this.pageSize = pageSize;
+            this.totalItems = totalItems;
+            this.totalPages = totalPages;
+        }
+
+        public List<K2639217_Product> getItems() {
+            return new ArrayList<>(items);
+        }
+
+        public int getCurrentPage() {
+            return currentPage;
+        }
+
+        public int getPageSize() {
+            return pageSize;
+        }
+
+        public int getTotalItems() {
+            return totalItems;
+        }
+
+        public int getTotalPages() {
+            return totalPages;
+        }
+    }
 
     private final K2639217_ProductRepository productRepository;
     private final K2639217_StockMovementRepository movementRepository;
@@ -269,6 +336,169 @@ public class K2639217_ProductService {
     public List<K2639217_Product> searchByName(Connection connection, String name) throws SQLException {
         Objects.requireNonNull(connection, "Database connection must not be null.");
         return productRepository.searchByName(connection, name);
+    }
+
+    /**
+     * Builds an O(1) HashMap index keyed by normalized uppercase product code.
+     */
+    public Map<String, K2639217_Product> buildProductCodeMap(List<K2639217_Product> products) {
+        Map<String, K2639217_Product> codeMap = new HashMap<>();
+        if (products == null) {
+            return codeMap;
+        }
+        for (K2639217_Product product : products) {
+            if (product != null && product.getProductCode() != null) {
+                codeMap.put(product.getProductCode().trim().toUpperCase(), product);
+            }
+        }
+        return codeMap;
+    }
+
+    /**
+     * Performs an O(1) average-time exact public product code lookup using a HashMap.
+     */
+    public K2639217_Product findExactByCodeInCatalogue(List<K2639217_Product> products, String productCode) {
+        if (productCode == null || productCode.isBlank()) {
+            return null;
+        }
+        return buildProductCodeMap(products).get(productCode.trim().toUpperCase());
+    }
+
+    /**
+     * Performs an O(n) linear scan for case-insensitive partial product name matching.
+     */
+    public List<K2639217_Product> searchByPartialNameLinear(List<K2639217_Product> products, String partialName) {
+        List<K2639217_Product> matches = new ArrayList<>();
+        if (products == null) {
+            return matches;
+        }
+        if (partialName == null || partialName.isBlank()) {
+            matches.addAll(products);
+            return matches;
+        }
+        String term = partialName.trim().toLowerCase();
+        for (K2639217_Product product : products) {
+            if (product != null && product.getProductName() != null
+                    && product.getProductName().toLowerCase().contains(term)) {
+                matches.add(product);
+            }
+        }
+        return matches;
+    }
+
+    /**
+     * Browses active products (soft_delete = 0) with exact code HashMap lookup,
+     * linear partial name search, category/stock/price filters, Comparator sorting,
+     * and 20-item pagination. Accessible to Customers and Guests.
+     */
+    public CataloguePage browseCatalogue(Connection connection, String searchTerm,
+                                         String categoryCode, String stockStatus,
+                                         BigDecimal minPrice, BigDecimal maxPrice,
+                                         SortOption sortOption, int page) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        if (minPrice != null && minPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Minimum price cannot be negative.");
+        }
+        if (maxPrice != null && maxPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Maximum price cannot be negative.");
+        }
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            throw new IllegalArgumentException("Minimum price cannot exceed maximum price.");
+        }
+
+        List<K2639217_Product> activeProducts = new ArrayList<>(productRepository.findAll(connection, false));
+        List<K2639217_Product> matched;
+
+        if (searchTerm != null && !searchTerm.isBlank()) {
+            String trimmed = searchTerm.trim();
+            K2639217_Product exactMatch = findExactByCodeInCatalogue(activeProducts, trimmed);
+            if (exactMatch != null) {
+                matched = new ArrayList<>();
+                matched.add(exactMatch);
+            } else {
+                matched = searchByPartialNameLinear(activeProducts, trimmed);
+            }
+        } else {
+            matched = new ArrayList<>(activeProducts);
+        }
+
+        List<K2639217_Product> filtered = new ArrayList<>();
+        String targetCategory = (categoryCode == null || categoryCode.isBlank()) ? null : categoryCode.trim();
+        String targetStockDb = (stockStatus == null || stockStatus.isBlank())
+                ? null : K2639217_Product.toDbStockStatus(stockStatus);
+
+        for (K2639217_Product p : matched) {
+            if (!p.isActive()) {
+                continue;
+            }
+            if (targetCategory != null && (p.getCategory() == null
+                    || !p.getCategory().getCodePrefix().equalsIgnoreCase(targetCategory))) {
+                continue;
+            }
+            if (targetStockDb != null
+                    && !K2639217_Product.toDbStockStatus(p.computeEffectiveStockStatus()).equals(targetStockDb)) {
+                continue;
+            }
+            if (minPrice != null && p.getUnitPrice().compareTo(minPrice) < 0) {
+                continue;
+            }
+            if (maxPrice != null && p.getUnitPrice().compareTo(maxPrice) > 0) {
+                continue;
+            }
+            filtered.add(p);
+        }
+
+        SortOption effectiveSort = sortOption != null ? sortOption : SortOption.DEFAULT;
+        filtered.sort(comparatorFor(effectiveSort));
+
+        int totalItems = filtered.size();
+        int totalPages = totalItems == 0 ? 1 : (int) Math.ceil((double) totalItems / DEFAULT_CATALOGUE_PAGE_SIZE);
+        int safePage = Math.max(1, Math.min(page, totalPages));
+        int fromIndex = (safePage - 1) * DEFAULT_CATALOGUE_PAGE_SIZE;
+        int toIndex = Math.min(fromIndex + DEFAULT_CATALOGUE_PAGE_SIZE, totalItems);
+
+        List<K2639217_Product> pageItems = totalItems == 0
+                ? new ArrayList<>()
+                : new ArrayList<>(filtered.subList(fromIndex, toIndex));
+
+        return new CataloguePage(pageItems, safePage, DEFAULT_CATALOGUE_PAGE_SIZE, totalItems, totalPages);
+    }
+
+    public CataloguePage browseCatalogue(String searchTerm, String categoryCode,
+                                         String stockStatus, BigDecimal minPrice,
+                                         BigDecimal maxPrice, SortOption sortOption,
+                                         int page) throws SQLException {
+        try (Connection connection = openConnection()) {
+            return browseCatalogue(connection, searchTerm, categoryCode, stockStatus,
+                    minPrice, maxPrice, sortOption, page);
+        }
+    }
+
+    private Comparator<K2639217_Product> comparatorFor(SortOption sortOption) {
+        switch (sortOption) {
+            case NAME_ASC:
+                return Comparator.comparing(K2639217_Product::getProductName, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparingLong(K2639217_Product::getProductId);
+            case NAME_DESC:
+                return Comparator.comparing(K2639217_Product::getProductName, String.CASE_INSENSITIVE_ORDER)
+                        .reversed()
+                        .thenComparingLong(K2639217_Product::getProductId);
+            case PRICE_ASC:
+                return Comparator.comparing(K2639217_Product::getUnitPrice)
+                        .thenComparing(K2639217_Product::getProductName, String.CASE_INSENSITIVE_ORDER);
+            case PRICE_DESC:
+                return Comparator.comparing(K2639217_Product::getUnitPrice).reversed()
+                        .thenComparing(K2639217_Product::getProductName, String.CASE_INSENSITIVE_ORDER);
+            case STOCK_QTY_DESC:
+                return Comparator.comparingInt(K2639217_Product::getStockQuantity).reversed()
+                        .thenComparing(K2639217_Product::getProductName, String.CASE_INSENSITIVE_ORDER);
+            case STOCK_QTY_ASC:
+                return Comparator.comparingInt(K2639217_Product::getStockQuantity)
+                        .thenComparing(K2639217_Product::getProductName, String.CASE_INSENSITIVE_ORDER);
+            case DEFAULT:
+            default:
+                return Comparator.comparingLong(K2639217_Product::getProductId);
+        }
     }
 
     public BigDecimal[] getCategoryRules(K2639217_Category category) {

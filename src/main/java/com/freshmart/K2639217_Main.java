@@ -5,15 +5,19 @@ import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
 import com.freshmart.gui.K2639217_CategoryPanel;
 import com.freshmart.gui.K2639217_InventoryPanel;
+import com.freshmart.gui.K2639217_ProductCataloguePanel;
 import com.freshmart.gui.K2639217_ProductPanel;
+import com.freshmart.gui.K2639217_ShoppingCartPanel;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_Customer;
+import com.freshmart.repository.K2639217_CartRepository;
 import com.freshmart.repository.K2639217_CategoryRepository;
 import com.freshmart.repository.K2639217_CustomerRepository;
 import com.freshmart.repository.K2639217_ProductRepository;
 import com.freshmart.repository.K2639217_StockMovementRepository;
 import com.freshmart.repository.K2639217_UserRepository;
 import com.freshmart.service.K2639217_AuthService;
+import com.freshmart.service.K2639217_CartService;
 import com.freshmart.service.K2639217_CategoryService;
 import com.freshmart.service.K2639217_InventoryService;
 import com.freshmart.service.K2639217_ProductService;
@@ -54,6 +58,7 @@ public class K2639217_Main {
     private final K2639217_ProductService productService;
     private final K2639217_CategoryService categoryService;
     private final K2639217_InventoryService inventoryService;
+    private final K2639217_CartService cartService;
     private final K2639217_ProductRepository productRepository;
     private final K2639217_CategoryRepository categoryRepository;
     private final Preferences preferences;
@@ -93,6 +98,8 @@ public class K2639217_Main {
         this.productService = new K2639217_ProductService(productRepository, movementRepo, sessionManager, dbConn);
         this.categoryService = new K2639217_CategoryService(categoryRepository, sessionManager);
         this.inventoryService = new K2639217_InventoryService(productRepository, movementRepo, sessionManager, dbConn);
+        this.cartService = new K2639217_CartService(
+                new K2639217_CartRepository(), productRepository, sessionManager, dbConn::getConnection);
         this.preferences = Preferences.userNodeForPackage(K2639217_Main.class);
     }
 
@@ -259,7 +266,11 @@ public class K2639217_Main {
                 if (admin != null) {
                     return admin;
                 }
-                return authService.loginCustomer(identifier, password);
+                K2639217_Customer customer = authService.loginCustomer(identifier, password);
+                if (customer != null && cartService.hasGuestItems()) {
+                    cartService.transferGuestCartToCustomer();
+                }
+                return customer;
             }
 
             @Override
@@ -514,8 +525,72 @@ public class K2639217_Main {
         brand.setFont(new Font("Segoe UI", Font.BOLD, 14));
         navBar.add(brand);
 
+        CardLayout customerCards = new CardLayout();
+        JPanel customerBody = new JPanel(customerCards);
+        customerBody.setBackground(WHITE);
+
+        JButton cartBtn = navButton("Shopping Cart (0)");
+        Runnable refreshCartBadge = () -> new SwingWorker<Integer, Void>() {
+            @Override
+            protected Integer doInBackground() throws Exception {
+                return cartService.getActiveCartUnitCount();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    cartBtn.setText("Shopping Cart (" + get() + ")");
+                } catch (Exception ignored) {
+                }
+            }
+        }.execute();
+
+        final K2639217_ShoppingCartPanel[] cartPanelRef = new K2639217_ShoppingCartPanel[1];
+        K2639217_ProductCataloguePanel cataloguePanel = new K2639217_ProductCataloguePanel(
+                productService,
+                cartService,
+                () -> {
+                    customerCards.show(customerBody, "cart");
+                    cartPanelRef[0].refreshCart();
+                },
+                refreshCartBadge
+        );
+        cartPanelRef[0] = new K2639217_ShoppingCartPanel(
+                cartService,
+                sessionManager,
+                () -> {
+                    customerCards.show(customerBody, "browse");
+                    cataloguePanel.reloadCatalogue();
+                },
+                refreshCartBadge,
+                null,
+                null
+        );
+
+        JPanel overview = new JPanel(new GridBagLayout());
+        overview.setBackground(WHITE);
+        JLabel welcome = new JLabel("Welcome, " + fullName + " (Customer ID: " + sessionManager.getCustomerId() + ")");
+        welcome.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        welcome.setForeground(PRIMARY_GREEN);
+        overview.add(welcome);
+
+        customerBody.add(overview, "overview");
+        customerBody.add(cataloguePanel, "browse");
+        customerBody.add(cartPanelRef[0], "cart");
+
         JButton homeBtn = navButton("Home");
-        homeBtn.addActionListener(e -> cardLayout.show(contentPanel, SCREEN_CUSTOMER_HOME));
+        homeBtn.addActionListener(e -> customerCards.show(customerBody, "overview"));
+
+        JButton browseBtn = navButton("Browse Products");
+        browseBtn.addActionListener(e -> {
+            customerCards.show(customerBody, "browse");
+            cataloguePanel.reloadCatalogue();
+        });
+
+        cartBtn.addActionListener(e -> {
+            customerCards.show(customerBody, "cart");
+            cartPanelRef[0].refreshCart();
+        });
 
         JButton profileBtn = navButton("My Profile");
         profileBtn.addActionListener(e -> showCustomerProfileScreen());
@@ -527,22 +602,18 @@ public class K2639217_Main {
         logoutBtn.addActionListener(e -> performLogout());
 
         navBar.add(homeBtn);
+        navBar.add(browseBtn);
+        navBar.add(cartBtn);
         navBar.add(profileBtn);
         navBar.add(changePwBtn);
         navBar.add(logoutBtn);
 
-        JPanel center = new JPanel(new GridBagLayout());
-        center.setBackground(WHITE);
-        JLabel welcome = new JLabel("Welcome, " + fullName + " (Customer ID: " + sessionManager.getCustomerId() + ")");
-        welcome.setFont(new Font("Segoe UI", Font.BOLD, 22));
-        welcome.setForeground(PRIMARY_GREEN);
-        center.add(welcome);
-
         customerHomeCard.add(navBar, BorderLayout.NORTH);
-        customerHomeCard.add(center, BorderLayout.CENTER);
+        customerHomeCard.add(customerBody, BorderLayout.CENTER);
 
         contentPanel.add(customerHomeCard, SCREEN_CUSTOMER_HOME);
         cardLayout.show(contentPanel, SCREEN_CUSTOMER_HOME);
+        refreshCartBadge.run();
     }
 
     private void showCustomerProfileScreen() {
@@ -696,34 +767,92 @@ public class K2639217_Main {
         title.setFont(new Font("Segoe UI", Font.BOLD, 14));
         navBar.add(title);
 
+        CardLayout guestCards = new CardLayout();
+        JPanel guestBody = new JPanel(guestCards);
+        guestBody.setBackground(WHITE);
+
+        JButton cartBtn = navButton("Shopping Cart (" + cartService.getGuestCartUnitCount() + ")");
+        Runnable refreshGuestBadge = () -> cartBtn.setText(
+                "Shopping Cart (" + cartService.getGuestCartUnitCount() + ")");
+
+        final K2639217_ShoppingCartPanel[] guestCartRef = new K2639217_ShoppingCartPanel[1];
+        K2639217_ProductCataloguePanel cataloguePanel = new K2639217_ProductCataloguePanel(
+                productService,
+                cartService,
+                () -> {
+                    guestCards.show(guestBody, "cart");
+                    guestCartRef[0].refreshCart();
+                },
+                refreshGuestBadge
+        );
+        guestCartRef[0] = new K2639217_ShoppingCartPanel(
+                cartService,
+                sessionManager,
+                () -> {
+                    guestCards.show(guestBody, "browse");
+                    cataloguePanel.reloadCatalogue();
+                },
+                refreshGuestBadge,
+                () -> transitionFromGuestPreservingCart(SCREEN_LOGIN),
+                () -> transitionFromGuestPreservingCart(SCREEN_REGISTER)
+        );
+
+        JPanel overview = new JPanel(new GridBagLayout());
+        overview.setBackground(WHITE);
+        JLabel msg = new JLabel("Welcome, Guest! Browse products and add items to your temporary cart. Sign in or create an account to save your cart.");
+        msg.setFont(new Font("Segoe UI", Font.BOLD, 16));
+        msg.setForeground(TEXT_PRIMARY);
+        overview.add(msg);
+
+        guestBody.add(overview, "overview");
+        guestBody.add(cataloguePanel, "browse");
+        guestBody.add(guestCartRef[0], "cart");
+
+        JButton homeBtn = navButton("Home");
+        homeBtn.addActionListener(e -> guestCards.show(guestBody, "overview"));
+
+        JButton browseBtn = navButton("Browse Products");
+        browseBtn.addActionListener(e -> {
+            guestCards.show(guestBody, "browse");
+            cataloguePanel.reloadCatalogue();
+        });
+
+        cartBtn.addActionListener(e -> {
+            guestCards.show(guestBody, "cart");
+            guestCartRef[0].refreshCart();
+        });
+
         JButton signInBtn = navButton("Sign In");
-        signInBtn.addActionListener(e -> exitGuestMode(SCREEN_LOGIN));
+        signInBtn.addActionListener(e -> transitionFromGuestPreservingCart(SCREEN_LOGIN));
 
         JButton registerBtn = navButton("Create Account");
-        registerBtn.addActionListener(e -> exitGuestMode(SCREEN_REGISTER));
+        registerBtn.addActionListener(e -> transitionFromGuestPreservingCart(SCREEN_REGISTER));
 
         JButton exitBtn = navButton("Exit Guest Mode");
         exitBtn.addActionListener(e -> exitGuestMode(SCREEN_LOGIN));
 
+        navBar.add(homeBtn);
+        navBar.add(browseBtn);
+        navBar.add(cartBtn);
         navBar.add(signInBtn);
         navBar.add(registerBtn);
         navBar.add(exitBtn);
 
-        JPanel center = new JPanel(new GridBagLayout());
-        center.setBackground(WHITE);
-        JLabel msg = new JLabel("Welcome, Guest! Sign in or create an account to place orders.");
-        msg.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        msg.setForeground(TEXT_PRIMARY);
-        center.add(msg);
-
         guestHomeCard.add(navBar, BorderLayout.NORTH);
-        guestHomeCard.add(center, BorderLayout.CENTER);
+        guestHomeCard.add(guestBody, BorderLayout.CENTER);
         contentPanel.add(guestHomeCard, SCREEN_GUEST_HOME);
         cardLayout.show(contentPanel, SCREEN_GUEST_HOME);
     }
 
+    private void transitionFromGuestPreservingCart(String targetScreen) {
+        authService.logout();
+        removeProtectedCards();
+        cardLayout.show(contentPanel, targetScreen);
+    }
+
     private void exitGuestMode(String targetScreen) {
         authService.logout();
+        cartService.clearGuestCart();
         removeProtectedCards();
         cardLayout.show(contentPanel, targetScreen);
     }
@@ -829,6 +958,7 @@ public class K2639217_Main {
 
     public void performLogout() {
         authService.logout();
+        cartService.clearGuestCart();
         removeProtectedCards();
         if (loginPasswordField != null) {
             loginPasswordField.setText("");
