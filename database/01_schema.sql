@@ -3,46 +3,52 @@
 -- MariaDB 10.4.32, InnoDB, utf8mb4
 -- All tables use snake_case column names.
 -- Primary keys: BIGINT AUTO_INCREMENT.
--- Decimal precision: DECIMAL(12,2) for monetary values.
+-- Non-destructive installation script (uses CREATE TABLE IF NOT EXISTS; safe for empty databases).
 
 -- --------------------------------------------------------
--- Table: users
+-- 1. Table: users
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
   id BIGINT NOT NULL AUTO_INCREMENT,
-  username VARCHAR(254) NOT NULL,
-  email VARCHAR(254) NOT NULL UNIQUE,
+  username VARCHAR(254) DEFAULT NULL,
+  email VARCHAR(254) DEFAULT NULL,
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('ADMIN', 'CUSTOMER') NOT NULL DEFAULT 'CUSTOMER',
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY idx_username (username),
-  UNIQUE KEY idx_email (email)
+  UNIQUE KEY username (username),
+  UNIQUE KEY idx_email (email),
+  KEY idx_role (role)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: customers
+-- 2. Table: customers
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS customers (
   id BIGINT NOT NULL AUTO_INCREMENT,
-  user_id BIGINT NOT NULL UNIQUE,
-  nic VARCHAR(20) NOT NULL UNIQUE,
-  mobile VARCHAR(15) DEFAULT NULL,
-  default_delivery_address VARCHAR(500) NOT NULL,
+  user_id BIGINT NOT NULL,
+  nic VARCHAR(12) NOT NULL,
+  full_name VARCHAR(100) NOT NULL,
+  contact_number VARCHAR(20) NOT NULL,
+  default_delivery_address TEXT NOT NULL,
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY user_id (user_id),
+  UNIQUE KEY nic (nic),
   KEY idx_user_id (user_id),
-  CONSTRAINT fk_users_to_customers FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  KEY idx_nic (nic),
+  CONSTRAINT fk_users_to_customers FOREIGN KEY (user_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: categories
+-- 3. Table: categories
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS categories (
   id BIGINT NOT NULL AUTO_INCREMENT,
-  prefix VARCHAR(3) NOT NULL UNIQUE,
-  name VARCHAR(50) NOT NULL UNIQUE,
+  name VARCHAR(50) NOT NULL,
+  prefix VARCHAR(3) NOT NULL,
   description VARCHAR(200) DEFAULT NULL,
   minimum_order DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   delivery_fee DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -51,126 +57,156 @@ CREATE TABLE IF NOT EXISTS categories (
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY idx_prefix (prefix)
+  UNIQUE KEY name (name),
+  UNIQUE KEY prefix (prefix),
+  KEY idx_prefix (prefix)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: products
+-- 4. Table: products
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS products (
   id BIGINT NOT NULL AUTO_INCREMENT,
   category_id BIGINT NOT NULL,
-  code VARCHAR(20) NOT NULL UNIQUE,
+  code VARCHAR(20) NOT NULL,
   name VARCHAR(100) NOT NULL,
-  unit_price DECIMAL(12,2) NOT NULL,
+  unit_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   stock_quantity INT UNSIGNED NOT NULL DEFAULT 0,
   stock_status ENUM('IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK') NOT NULL DEFAULT 'OUT_OF_STOCK',
   low_stock_threshold INT UNSIGNED NOT NULL DEFAULT 10,
   manual_stock_status_override VARCHAR(20) DEFAULT NULL,
   soft_delete TINYINT(1) NOT NULL DEFAULT 0,
   description VARCHAR(500) DEFAULT NULL,
-  unit_of_measurement VARCHAR(20) NOT NULL DEFAULT 'pcs',
+  unit_of_measurement VARCHAR(20) DEFAULT 'pcs',
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY fk_category (category_id),
+  UNIQUE KEY code (code),
+  KEY idx_category (category_id),
   KEY idx_code (code),
   KEY idx_stock_status (stock_status),
-  CONSTRAINT fk_products_to_categories FOREIGN KEY (category_id) REFERENCES categories (id) ON DELETE RESTRICT
+  CONSTRAINT fk_products_to_categories FOREIGN KEY (category_id) REFERENCES categories (id),
+  CONSTRAINT chk_non_negative_stock CHECK (stock_quantity >= 0),
+  CONSTRAINT chk_valid_stock_status CHECK (stock_status IN ('IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK')),
+  CONSTRAINT chk_positive_price CHECK (unit_price >= 0),
+  CONSTRAINT chk_valid_threshold CHECK (low_stock_threshold >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: delivery_time_slots
+-- 5. Table: delivery_time_slots
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS delivery_time_slots (
   id BIGINT NOT NULL AUTO_INCREMENT,
-  slot_name VARCHAR(20) NOT NULL UNIQUE,
+  slot_name VARCHAR(20) NOT NULL,
   start_time TIME NOT NULL,
   end_time TIME NOT NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY idx_slot_name (slot_name)
+  UNIQUE KEY uk_slot_name (slot_name),
+  KEY idx_active (is_active)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: carts
+-- 6. Table: carts
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS carts (
   id BIGINT NOT NULL AUTO_INCREMENT,
-  customer_id BIGINT NOT NULL UNIQUE,
-  is_guest TINYINT(1) NOT NULL DEFAULT 0,
+  customer_id BIGINT NOT NULL,
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_customer_id (customer_id),
+  UNIQUE KEY customer_id (customer_id),
+  KEY idx_customer (customer_id),
   CONSTRAINT fk_customers_to_carts FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: cart_items
+-- 7. Table: cart_items
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS cart_items (
   id BIGINT NOT NULL AUTO_INCREMENT,
   cart_id BIGINT NOT NULL,
   product_id BIGINT NOT NULL,
-  quantity INT UNSIGNED NOT NULL,
+  quantity INT NOT NULL CHECK (quantity > 0),
+  unit_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   PRIMARY KEY (id),
-  KEY idx_cart_id (cart_id),
-  KEY idx_product_id (product_id),
+  UNIQUE KEY uk_cart_product (cart_id, product_id),
+  KEY idx_cart (cart_id),
+  KEY idx_product (product_id),
   CONSTRAINT fk_carts_to_cart_items FOREIGN KEY (cart_id) REFERENCES carts (id) ON DELETE CASCADE,
-  CONSTRAINT fk_products_to_cart_items FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE CASCADE,
-  CONSTRAINT chk_cart_items_positive_quantity CHECK (quantity > 0),
-  UNIQUE KEY uk_cart_product (cart_id, product_id)
+  CONSTRAINT fk_products_to_cart_items FOREIGN KEY (product_id) REFERENCES products (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: orders
+-- 8. Table: orders
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS orders (
   id BIGINT NOT NULL AUTO_INCREMENT,
+  code VARCHAR(20) NOT NULL,
+  checkout_token VARCHAR(36) NOT NULL,
   customer_id BIGINT NOT NULL,
+  customer_nic VARCHAR(12) NOT NULL,
+  customer_name VARCHAR(100) NOT NULL,
+  customer_email VARCHAR(254) NOT NULL,
+  customer_contact VARCHAR(20) DEFAULT NULL,
+  delivery_address TEXT NOT NULL,
+  delivery_date DATE NOT NULL,
+  delivery_slot_id BIGINT DEFAULT NULL,
+  instructions TEXT DEFAULT NULL,
   status ENUM('CONFIRMED', 'PROCESSING', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED') NOT NULL DEFAULT 'CONFIRMED',
   payment_status ENUM('UNPAID', 'PAID', 'CANCELLED') NOT NULL DEFAULT 'UNPAID',
-  code VARCHAR(50) NOT NULL UNIQUE,
-  total_product_value DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-  total_discount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-  total_delivery_fee DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-  total_tax DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-  final_payable DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-  order_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  delivery_date DATE DEFAULT NULL,
-  delivery_slot ENUM('08-11', '11-14', '14-17', '17-20') NOT NULL,
-  instructions TEXT DEFAULT NULL,
+  total_product_value DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  total_discount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  total_delivery_fee DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  total_tax DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  final_payable DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  order_date DATE NOT NULL DEFAULT CURDATE(),
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_customer_id (customer_id),
+  UNIQUE KEY code (code),
+  UNIQUE KEY checkout_token (checkout_token),
+  KEY delivery_slot_id (delivery_slot_id),
+  KEY idx_customer (customer_id),
   KEY idx_status (status),
   KEY idx_code (code),
   KEY idx_delivery_date (delivery_date),
-  CONSTRAINT fk_customers_to_orders FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE RESTRICT
+  KEY idx_payment_status (payment_status),
+  CONSTRAINT fk_customers_to_orders FOREIGN KEY (customer_id) REFERENCES customers (id),
+  CONSTRAINT fk_orders_to_delivery_slot FOREIGN KEY (delivery_slot_id) REFERENCES delivery_time_slots (id) ON DELETE SET NULL,
+  CONSTRAINT chk_valid_status CHECK (status IN ('CONFIRMED', 'PROCESSING', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED')),
+  CONSTRAINT chk_valid_payment_status CHECK (payment_status IN ('UNPAID', 'PAID', 'CANCELLED')),
+  CONSTRAINT chk_non_negative_totals CHECK (
+    total_product_value >= 0 AND total_discount >= 0 AND total_delivery_fee >= 0 AND total_tax >= 0 AND final_payable >= 0
+  )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: order_items
+-- 9. Table: order_items
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_items (
   id BIGINT NOT NULL AUTO_INCREMENT,
   order_id BIGINT NOT NULL,
   product_id BIGINT NOT NULL,
-  quantity INT UNSIGNED NOT NULL,
-  unit_price DECIMAL(12,2) NOT NULL,
+  product_code VARCHAR(20) NOT NULL,
+  product_name VARCHAR(100) NOT NULL,
+  category_id BIGINT DEFAULT NULL,
+  unit_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  quantity INT NOT NULL CHECK (quantity > 0),
+  unit_of_measurement VARCHAR(20) DEFAULT 'pcs',
   discount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_order_id (order_id),
-  KEY idx_product_id (product_id),
-  CONSTRAINT fk_orders_to_order_items FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
-  CONSTRAINT fk_products_to_order_items FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT,
-  CONSTRAINT chk_order_items_positive_quantity CHECK (quantity > 0)
+  KEY idx_order (order_id),
+  KEY idx_product (product_id),
+  CONSTRAINT fk_orders_to_order_items FOREIGN KEY (order_id) REFERENCES orders (id),
+  CONSTRAINT fk_products_to_order_items FOREIGN KEY (product_id) REFERENCES products (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: order_category_summaries
+-- 10. Table: order_category_summaries
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_category_summaries (
   id BIGINT NOT NULL AUTO_INCREMENT,
@@ -178,82 +214,89 @@ CREATE TABLE IF NOT EXISTS order_category_summaries (
   category_id BIGINT NOT NULL,
   subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   discount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  discounted_subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   delivery_fee DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-  tax DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+  tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  payable_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_order_id (order_id),
-  KEY idx_category_id (category_id),
   UNIQUE KEY uk_order_category (order_id, category_id),
-  CONSTRAINT fk_orders_to_order_category_summaries FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
-  CONSTRAINT fk_categories_to_order_category_summaries FOREIGN KEY (category_id) REFERENCES categories (id) ON DELETE RESTRICT
+  KEY idx_order (order_id),
+  KEY idx_category (category_id),
+  CONSTRAINT fk_orders_to_order_category_summaries FOREIGN KEY (order_id) REFERENCES orders (id),
+  CONSTRAINT fk_categories_to_order_category_summaries FOREIGN KEY (category_id) REFERENCES categories (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: invoices
+-- 11. Table: invoices
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS invoices (
   id BIGINT NOT NULL AUTO_INCREMENT,
-  order_id BIGINT NOT NULL UNIQUE,
-  invoice_number VARCHAR(50) NOT NULL UNIQUE,
+  order_id BIGINT NOT NULL,
+  invoice_number VARCHAR(20) NOT NULL,
   customer_id BIGINT NOT NULL,
-  create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  customer_nic VARCHAR(12) NOT NULL,
+  customer_name VARCHAR(100) NOT NULL,
+  customer_email VARCHAR(254) NOT NULL,
+  customer_contact VARCHAR(20) DEFAULT NULL,
+  total_product_value DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  total_discount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  total_delivery_fee DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  total_tax DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  final_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  issue_timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  template_version VARCHAR(10) DEFAULT 'v1.0',
   pdf_path VARCHAR(255) DEFAULT NULL,
+  create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY order_id (order_id),
+  UNIQUE KEY invoice_number (invoice_number),
+  KEY customer_id (customer_id),
   KEY idx_invoice_number (invoice_number),
-  CONSTRAINT fk_orders_to_invoices FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
-  CONSTRAINT fk_customers_to_invoices FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE RESTRICT
+  CONSTRAINT fk_orders_to_invoices FOREIGN KEY (order_id) REFERENCES orders (id),
+  CONSTRAINT fk_customers_to_invoices FOREIGN KEY (customer_id) REFERENCES customers (id),
+  CONSTRAINT chk_invoice_finance_consistency CHECK (
+    final_amount = total_product_value - total_discount + total_delivery_fee + total_tax
+  )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: payments
--- --------------------------------------------------------
-CREATE TABLE IF NOT EXISTS payments (
-  id BIGINT NOT NULL AUTO_INCREMENT,
-  order_id BIGINT NOT NULL UNIQUE,
-  amount DECIMAL(12,2) NOT NULL,
-  status ENUM('UNPAID', 'PAID', 'CANCELLED') NOT NULL DEFAULT 'UNPAID',
-  paid_at DATETIME DEFAULT NULL,
-  paid_by VARCHAR(100) DEFAULT NULL,
-  PRIMARY KEY (id),
-  KEY idx_order_id (order_id),
-  CONSTRAINT fk_orders_to_payments FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- --------------------------------------------------------
--- Table: order_cancellations
+-- 12. Table: order_cancellations
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_cancellations (
   id BIGINT NOT NULL AUTO_INCREMENT,
-  order_id BIGINT NOT NULL UNIQUE,
+  order_id BIGINT NOT NULL,
   reason_code ENUM('CHANGED_MIND', 'WRONG_PRODUCTS', 'WRONG_ADDRESS', 'WRONG_SCHEDULE', 'DUPLICATE_ORDER', 'UNAVAILABLE', 'FINANCIAL_REASON', 'STOCK_ISSUE', 'DELIVERY_ISSUE', 'OTHER') NOT NULL,
-  notes VARCHAR(500) DEFAULT NULL,
+  notes TEXT DEFAULT NULL,
   responsible_user VARCHAR(100) DEFAULT NULL,
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   stock_restored TINYINT(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
-  KEY idx_order_id (order_id),
-  CONSTRAINT fk_orders_to_order_cancellations FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE
+  UNIQUE KEY order_id (order_id),
+  KEY idx_order (order_id),
+  CONSTRAINT fk_orders_to_order_cancellations FOREIGN KEY (order_id) REFERENCES orders (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: order_status_history
+-- 13. Table: order_status_history
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_status_history (
   id BIGINT NOT NULL AUTO_INCREMENT,
   order_id BIGINT NOT NULL,
-  from_status ENUM('CONFIRMED', 'PROCESSING', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED') NOT NULL,
+  from_status ENUM('CONFIRMED', 'PROCESSING', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED') DEFAULT NULL,
   to_status ENUM('CONFIRMED', 'PROCESSING', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED') NOT NULL,
   changed_by VARCHAR(100) NOT NULL,
+  notes VARCHAR(200) DEFAULT NULL,
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  KEY idx_order (order_id),
   KEY idx_status_change (from_status, to_status),
-  KEY idx_order_id (order_id),
-  CONSTRAINT fk_orders_to_order_status_history FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE
+  CONSTRAINT fk_orders_to_order_status_history FOREIGN KEY (order_id) REFERENCES orders (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- --------------------------------------------------------
--- Table: stock_movements
+-- 14. Table: stock_movements
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS stock_movements (
   id BIGINT NOT NULL AUTO_INCREMENT,
@@ -262,10 +305,36 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   quantity INT UNSIGNED NOT NULL,
   previous_quantity INT UNSIGNED NOT NULL,
   new_quantity INT UNSIGNED NOT NULL,
+  reason VARCHAR(100) DEFAULT NULL,
+  related_order_id BIGINT DEFAULT NULL,
+  responsible_user_id BIGINT DEFAULT NULL,
   responsible_user VARCHAR(100) DEFAULT NULL,
   create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_product_id (product_id),
+  KEY responsible_user_id (responsible_user_id),
+  KEY idx_product (product_id),
   KEY idx_type (type),
-  CONSTRAINT fk_products_to_stock_movements FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE RESTRICT
+  KEY idx_order (related_order_id),
+  CONSTRAINT fk_products_to_stock_movements FOREIGN KEY (product_id) REFERENCES products (id),
+  CONSTRAINT fk_orders_to_stock_movements FOREIGN KEY (related_order_id) REFERENCES orders (id) ON DELETE SET NULL,
+  CONSTRAINT fk_users_to_stock_movements FOREIGN KEY (responsible_user_id) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- --------------------------------------------------------
+-- 15. Table: payments
+-- --------------------------------------------------------
+CREATE TABLE IF NOT EXISTS payments (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  order_id BIGINT NOT NULL,
+  amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  method ENUM('COD') NOT NULL DEFAULT 'COD',
+  paid_at DATETIME DEFAULT NULL,
+  confirmed_by VARCHAR(100) DEFAULT NULL,
+  notes VARCHAR(200) DEFAULT NULL,
+  create_ts TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY order_id (order_id),
+  KEY idx_order (order_id),
+  CONSTRAINT fk_orders_to_payments FOREIGN KEY (order_id) REFERENCES orders (id),
+  CONSTRAINT chk_payment_method CHECK (method = 'COD')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
