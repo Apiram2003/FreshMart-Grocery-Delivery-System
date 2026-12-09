@@ -72,6 +72,7 @@ class K2639217_CliOrderManagementWorkflowTest {
             K2639217_Order o2 = buildOrder(2L, "ORD-20261209-000002", 20L, "Alice Perera",
                     K2639217_OrderStatus.OUT_FOR_DELIVERY, K2639217_PaymentStatus.UNPAID,
                     LocalDate.now(BUSINESS_ZONE), new BigDecimal("3500.00"));
+            o2.setSlotEndTime(LocalTime.of(23, 59));
             orders.put(1L, o1);
             orders.put(2L, o2);
         }

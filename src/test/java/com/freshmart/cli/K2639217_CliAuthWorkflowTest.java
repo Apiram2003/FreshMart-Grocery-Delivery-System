@@ -222,7 +222,7 @@ class K2639217_CliAuthWorkflowTest {
         assertTrue(output.contains("ADMINISTRATOR MENU"));
         assertTrue(output.contains("Signed in as: admin_cli (Admin ID: 10)"));
         assertTrue(output.contains("Please enter a number between 0 and 7."));
-        assertTrue(output.contains("Administrator Dashboard will be connected"));
+        assertTrue(output.contains("Administrator Dashboard service is not configured."));
         assertTrue(output.contains("Password changed successfully."));
         assertTrue(output.contains("You have been logged out."));
         assertFalse(output.contains("Admin@1234"));

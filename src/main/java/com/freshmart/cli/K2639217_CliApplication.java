@@ -51,6 +51,7 @@ public class K2639217_CliApplication {
     private final K2639217_CliCheckoutHandler checkoutHandler;
     private final K2639217_CliCustomerOrderHandler customerOrderHandler;
     private final K2639217_CliAdminOrderHandler adminOrderHandler;
+    private final K2639217_CliDashboardHandler dashboardHandler;
 
     private final K2639217_SessionManager sessionManager;
     private final K2639217_AuthService authService;
@@ -124,6 +125,8 @@ public class K2639217_CliApplication {
                 input, formatter, out, orderService, invoiceService, invoiceHandler, sessionManager);
         this.adminOrderHandler = new K2639217_CliAdminOrderHandler(
                 input, formatter, out, orderService, invoiceService, invoiceHandler, sessionManager);
+        this.dashboardHandler = new K2639217_CliDashboardHandler(
+                input, formatter, out, dashboardService, cartService, sessionManager);
     }
 
     /**
@@ -182,6 +185,7 @@ public class K2639217_CliApplication {
         this.checkoutHandler = null;
         this.customerOrderHandler = null;
         this.adminOrderHandler = null;
+        this.dashboardHandler = null;
     }
 
     public static void main(String[] args) {
@@ -263,7 +267,18 @@ public class K2639217_CliApplication {
             int choice = input.readMenuChoice("Select an option [0-7]: ", 0, 7);
             switch (choice) {
                 case 1:
-                    formatter.printInfo("Administrator Dashboard will be connected in CLI06.");
+                    if (dashboardHandler != null) {
+                        K2639217_CliDashboardHandler.DashboardExitAction act = dashboardHandler.runAdminDashboard();
+                        if (act == K2639217_CliDashboardHandler.DashboardExitAction.ADMIN_PRODUCTS && productHandler != null) {
+                            productHandler.runMenu();
+                        } else if (act == K2639217_CliDashboardHandler.DashboardExitAction.ADMIN_INVENTORY && inventoryHandler != null) {
+                            inventoryHandler.runMenu();
+                        } else if (act == K2639217_CliDashboardHandler.DashboardExitAction.ADMIN_ORDERS && adminOrderHandler != null) {
+                            adminOrderHandler.runMenu();
+                        }
+                    } else {
+                        formatter.printInfo("Administrator Dashboard service is not configured.");
+                    }
                     break;
                 case 2:
                     if (productHandler != null) {
@@ -343,7 +358,19 @@ public class K2639217_CliApplication {
             int choice = input.readMenuChoice("Select an option [0-9]: ", 0, 9);
             switch (choice) {
                 case 1:
-                    formatter.printInfo("Customer Dashboard will be connected in CLI06.");
+                    if (dashboardHandler != null) {
+                        K2639217_CliDashboardHandler.DashboardExitAction act = dashboardHandler.runCustomerDashboard();
+                        if (act == K2639217_CliDashboardHandler.DashboardExitAction.CUSTOMER_BROWSE) {
+                            runShopLoop(true, false);
+                        } else if (act == K2639217_CliDashboardHandler.DashboardExitAction.CUSTOMER_CART) {
+                            runShopLoop(false, true);
+                        } else if (act == K2639217_CliDashboardHandler.DashboardExitAction.CUSTOMER_ORDERS
+                                && customerOrderHandler != null) {
+                            customerOrderHandler.runMenu();
+                        }
+                    } else {
+                        formatter.printInfo("Customer Dashboard service is not configured.");
+                    }
                     break;
                 case 2:
                     runShopLoop(true, false);
@@ -465,7 +492,29 @@ public class K2639217_CliApplication {
             int choice = input.readMenuChoice("Select an option [0-6]: ", 0, 6);
             switch (choice) {
                 case 1:
-                    formatter.printInfo("Guest Dashboard will be connected in CLI06.");
+                    if (dashboardHandler != null) {
+                        K2639217_CliDashboardHandler.DashboardExitAction act = dashboardHandler.runGuestDashboard();
+                        if (act == K2639217_CliDashboardHandler.DashboardExitAction.GUEST_BROWSE) {
+                            if (runShopLoop(true, false)) {
+                                inGuestMenu = false;
+                                routeAuthenticatedSession();
+                            }
+                        } else if (act == K2639217_CliDashboardHandler.DashboardExitAction.GUEST_CART) {
+                            if (runShopLoop(false, true)) {
+                                inGuestMenu = false;
+                                routeAuthenticatedSession();
+                            }
+                        } else if (act == K2639217_CliDashboardHandler.DashboardExitAction.GUEST_SIGN_IN) {
+                            if (authHandler.signIn()) {
+                                inGuestMenu = false;
+                                routeAuthenticatedSession();
+                            }
+                        } else if (act == K2639217_CliDashboardHandler.DashboardExitAction.GUEST_REGISTER) {
+                            authHandler.registerCustomer();
+                        }
+                    } else {
+                        formatter.printInfo("Guest Dashboard service is not configured.");
+                    }
                     break;
                 case 2:
                     if (runShopLoop(true, false)) {

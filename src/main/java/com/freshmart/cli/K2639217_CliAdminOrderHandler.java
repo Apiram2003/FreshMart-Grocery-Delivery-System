@@ -264,10 +264,10 @@ public class K2639217_CliAdminOrderHandler {
             }
 
             boolean lateDispatch = target == K2639217_OrderStatus.OUT_FOR_DELIVERY
-                    && LocalDate.now(K2639217_OrderService.BUSINESS_ZONE).isAfter(order.getDeliveryDate());
+                    && orderService.isLateForScheduledSlot(order);
             String notes = lateDispatch
-                    ? input.readRequiredText("Mandatory Late-Dispatch Reason: ", 3, 500)
-                    : input.readOptionalText("Optional Status Notes: ", 500);
+                    ? input.readRequiredText("Mandatory Late-Dispatch Reason: ", 3, 200)
+                    : input.readOptionalText("Optional Status Notes: ", 200);
 
             if (!input.readConfirmation("Update order " + order.getOrderCode()
                     + " to " + formatter.formatOrderStatus(target) + "?")) {
@@ -317,10 +317,10 @@ public class K2639217_CliAdminOrderHandler {
         out.println("----------------------------------------");
 
         BigDecimal receivedAmount = input.readMonetaryAmount("COD Payment Amount Received (LKR): ", false);
-        boolean lateDelivery = LocalDate.now(K2639217_OrderService.BUSINESS_ZONE).isAfter(order.getDeliveryDate());
+        boolean lateDelivery = orderService.isLateForScheduledSlot(order);
         String notes = lateDelivery
-                ? input.readRequiredText("Mandatory Late-Delivery Reason: ", 3, 500)
-                : input.readOptionalText("Optional Delivery/Payment Notes: ", 500);
+                ? input.readRequiredText("Mandatory Late-Delivery Reason: ", 3, 200)
+                : input.readOptionalText("Optional Delivery/Payment Notes: ", 200);
 
         if (!input.readConfirmation("Confirm receipt of " + formatter.formatCurrency(receivedAmount)
                 + " and mark order " + order.getOrderCode() + " Delivered & Paid?")) {

@@ -760,6 +760,18 @@ public class K2639217_OrderService {
         return status != null && CANCELLABLE_STATUSES.contains(status);
     }
 
+    /** Returns true if the current business clock time is past the order's scheduled delivery date or slot end time. */
+    public boolean isLateForScheduledSlot(K2639217_Order order) {
+        if (order == null || order.getDeliveryDate() == null) {
+            return false;
+        }
+        LocalDate today = LocalDate.now(clock);
+        LocalTime now = LocalTime.now(clock);
+        return today.isAfter(order.getDeliveryDate())
+                || (today.isEqual(order.getDeliveryDate())
+                && order.getSlotEndTime() != null && now.isAfter(order.getSlotEndTime()));
+    }
+
     public K2639217_Order progressOrderStatus(long orderId, K2639217_OrderStatus targetStatus,
                                               String notes, BigDecimal receivedCodAmount) throws SQLException {
         sessionManager.requireAdministrator();
