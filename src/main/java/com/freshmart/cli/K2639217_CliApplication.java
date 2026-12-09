@@ -42,6 +42,9 @@ public class K2639217_CliApplication {
     private final K2639217_CliInput input;
     private final K2639217_CliFormatter formatter;
     private final K2639217_CliAuthHandler authHandler;
+    private final K2639217_CliProductHandler productHandler;
+    private final K2639217_CliCategoryHandler categoryHandler;
+    private final K2639217_CliInventoryHandler inventoryHandler;
 
     private final K2639217_SessionManager sessionManager;
     private final K2639217_AuthService authService;
@@ -97,6 +100,12 @@ public class K2639217_CliApplication {
                 Clock.system(K2639217_DashboardService.BUSINESS_ZONE), dbConn::getConnection);
         this.authHandler = new K2639217_CliAuthHandler(
                 input, formatter, out, authService, cartService, sessionManager);
+        this.productHandler = new K2639217_CliProductHandler(
+                input, formatter, out, productService, categoryService, sessionManager);
+        this.categoryHandler = new K2639217_CliCategoryHandler(
+                input, formatter, out, categoryService, sessionManager);
+        this.inventoryHandler = new K2639217_CliInventoryHandler(
+                input, formatter, out, inventoryService, productService, sessionManager);
     }
 
     /**
@@ -107,14 +116,28 @@ public class K2639217_CliApplication {
                             K2639217_SessionManager sessionManager,
                             K2639217_AuthService authService,
                             K2639217_CartService cartService) {
+        this(in, out, sessionManager, authService, cartService, null, null, null);
+    }
+
+    /**
+     * Package-private constructor for isolated CLI02/CLI03 workflow testing with injected services.
+     */
+    K2639217_CliApplication(InputStream in,
+                            PrintStream out,
+                            K2639217_SessionManager sessionManager,
+                            K2639217_AuthService authService,
+                            K2639217_CartService cartService,
+                            K2639217_ProductService productService,
+                            K2639217_CategoryService categoryService,
+                            K2639217_InventoryService inventoryService) {
         this.out = out;
         this.input = new K2639217_CliInput(in, out, false);
         this.formatter = new K2639217_CliFormatter(out, false);
         this.sessionManager = sessionManager;
         this.authService = authService;
-        this.productService = null;
-        this.categoryService = null;
-        this.inventoryService = null;
+        this.productService = productService;
+        this.categoryService = categoryService;
+        this.inventoryService = inventoryService;
         this.billingService = null;
         this.cartService = cartService;
         this.orderService = null;
@@ -122,6 +145,15 @@ public class K2639217_CliApplication {
         this.dashboardService = null;
         this.authHandler = new K2639217_CliAuthHandler(
                 input, formatter, out, authService, cartService, sessionManager);
+        this.productHandler = productService != null && categoryService != null
+                ? new K2639217_CliProductHandler(input, formatter, out, productService, categoryService, sessionManager)
+                : null;
+        this.categoryHandler = categoryService != null
+                ? new K2639217_CliCategoryHandler(input, formatter, out, categoryService, sessionManager)
+                : null;
+        this.inventoryHandler = inventoryService != null && productService != null
+                ? new K2639217_CliInventoryHandler(input, formatter, out, inventoryService, productService, sessionManager)
+                : null;
     }
 
     public static void main(String[] args) {
@@ -206,19 +238,35 @@ public class K2639217_CliApplication {
                     formatter.printInfo("Administrator Dashboard will be connected in CLI06.");
                     break;
                 case 2:
-                    formatter.printInfo("Product Management will be connected in CLI03.");
+                    if (productHandler != null) {
+                        productHandler.runMenu();
+                    } else {
+                        formatter.printInfo("Product Management service is not configured.");
+                    }
                     break;
                 case 3:
-                    formatter.printInfo("Category Management will be connected in CLI03.");
+                    if (categoryHandler != null) {
+                        categoryHandler.runMenu();
+                    } else {
+                        formatter.printInfo("Category Management service is not configured.");
+                    }
                     break;
                 case 4:
-                    formatter.printInfo("Inventory Management will be connected in CLI03.");
+                    if (inventoryHandler != null) {
+                        inventoryHandler.runMenu();
+                    } else {
+                        formatter.printInfo("Inventory Management service is not configured.");
+                    }
                     break;
                 case 5:
                     formatter.printInfo("Order Management will be connected in CLI05.");
                     break;
                 case 6:
-                    formatter.printInfo("Stock Movement History will be connected in CLI03.");
+                    if (inventoryHandler != null) {
+                        inventoryHandler.viewStockMovementHistory();
+                    } else {
+                        formatter.printInfo("Stock Movement History service is not configured.");
+                    }
                     break;
                 case 7:
                     authHandler.changePassword();
