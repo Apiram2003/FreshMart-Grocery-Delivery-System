@@ -1,6 +1,5 @@
 package com.freshmart.cli;
 
-import com.freshmart.model.K2639217_Invoice;
 import com.freshmart.model.K2639217_Order;
 import com.freshmart.model.K2639217_OrderStatus;
 import com.freshmart.model.K2639217_PaymentStatus;
@@ -28,7 +27,6 @@ public class K2639217_CliAdminOrderHandler {
     private final K2639217_CliFormatter formatter;
     private final PrintStream out;
     private final K2639217_OrderService orderService;
-    private final K2639217_InvoiceService invoiceService;
     private final K2639217_CliInvoiceHandler invoiceHandler;
     private final K2639217_SessionManager sessionManager;
 
@@ -43,7 +41,7 @@ public class K2639217_CliAdminOrderHandler {
         this.formatter = Objects.requireNonNull(formatter, "CliFormatter must not be null.");
         this.out = Objects.requireNonNull(out, "PrintStream must not be null.");
         this.orderService = Objects.requireNonNull(orderService, "OrderService must not be null.");
-        this.invoiceService = Objects.requireNonNull(invoiceService, "InvoiceService must not be null.");
+        Objects.requireNonNull(invoiceService, "InvoiceService must not be null.");
         this.invoiceHandler = Objects.requireNonNull(invoiceHandler, "CliInvoiceHandler must not be null.");
         this.sessionManager = Objects.requireNonNull(sessionManager, "SessionManager must not be null.");
     }

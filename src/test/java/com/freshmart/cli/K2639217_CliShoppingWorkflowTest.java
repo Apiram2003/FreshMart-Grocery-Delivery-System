@@ -373,7 +373,6 @@ class K2639217_CliShoppingWorkflowTest {
     @DisplayName("Billing boundaries: empty cart, below minimum, 9999.99, 10000.00, 10000.01")
     void testBillingBoundaries() {
         K2639217_BillingService billingSvc = new K2639217_BillingService(new K2639217_CategoryBasedBillingStrategy());
-        List<K2639217_Category> cats = K2639217_Category.getFixedCategories();
 
         K2639217_BillingResult emptyRes = billingSvc.calculate(new K2639217_Cart());
         assertFalse(emptyRes.isCheckoutEligible());

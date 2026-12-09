@@ -35,7 +35,6 @@ public class K2639217_CliInput {
 
     private final BufferedReader reader;
     private final PrintStream out;
-    private final boolean allowSystemConsole;
 
     public K2639217_CliInput(InputStream in, PrintStream out) {
         this(in, out, false);
@@ -46,7 +45,6 @@ public class K2639217_CliInput {
         Objects.requireNonNull(out, "PrintStream must not be null.");
         this.reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         this.out = out;
-        this.allowSystemConsole = allowSystemConsole;
     }
 
     public String readRawLine(String prompt) {
