@@ -4,6 +4,7 @@ import com.formdev.flatlaf.FlatLightLaf;
 import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
 import com.freshmart.gui.K2639217_CategoryPanel;
+import com.freshmart.gui.K2639217_CheckoutPanel;
 import com.freshmart.gui.K2639217_InventoryPanel;
 import com.freshmart.gui.K2639217_ProductCataloguePanel;
 import com.freshmart.gui.K2639217_ProductPanel;
@@ -13,18 +14,26 @@ import com.freshmart.model.K2639217_Customer;
 import com.freshmart.repository.K2639217_CartRepository;
 import com.freshmart.repository.K2639217_CategoryRepository;
 import com.freshmart.repository.K2639217_CustomerRepository;
+import com.freshmart.repository.K2639217_DeliveryTimeSlotRepository;
+import com.freshmart.repository.K2639217_InvoiceRepository;
+import com.freshmart.repository.K2639217_OrderRepository;
 import com.freshmart.repository.K2639217_ProductRepository;
 import com.freshmart.repository.K2639217_StockMovementRepository;
 import com.freshmart.repository.K2639217_UserRepository;
 import com.freshmart.service.K2639217_AuthService;
+import com.freshmart.service.K2639217_BillingService;
 import com.freshmart.service.K2639217_CartService;
+import com.freshmart.service.K2639217_CategoryBasedBillingStrategy;
 import com.freshmart.service.K2639217_CategoryService;
 import com.freshmart.service.K2639217_InventoryService;
+import com.freshmart.service.K2639217_InvoiceService;
+import com.freshmart.service.K2639217_OrderService;
 import com.freshmart.service.K2639217_ProductService;
 import com.freshmart.session.K2639217_SessionManager;
 
 import javax.swing.*;
 import java.awt.*;
+import java.time.Clock;
 import java.util.Arrays;
 import java.util.prefs.Preferences;
 
@@ -59,6 +68,8 @@ public class K2639217_Main {
     private final K2639217_CategoryService categoryService;
     private final K2639217_InventoryService inventoryService;
     private final K2639217_CartService cartService;
+    private final K2639217_OrderService orderService;
+    private final K2639217_InvoiceService invoiceService;
     private final K2639217_ProductRepository productRepository;
     private final K2639217_CategoryRepository categoryRepository;
     private final Preferences preferences;
@@ -94,12 +105,24 @@ public class K2639217_Main {
         this.productRepository = new K2639217_ProductRepository();
         K2639217_StockMovementRepository movementRepo = new K2639217_StockMovementRepository();
 
+        K2639217_CartRepository cartRepo = new K2639217_CartRepository();
+        K2639217_OrderRepository orderRepo = new K2639217_OrderRepository();
+        K2639217_InvoiceRepository invoiceRepo = new K2639217_InvoiceRepository(orderRepo);
+        K2639217_DeliveryTimeSlotRepository slotRepo = new K2639217_DeliveryTimeSlotRepository();
+        K2639217_BillingService billingService = new K2639217_BillingService(
+                new K2639217_CategoryBasedBillingStrategy(), categoryRepository, dbConn::getConnection);
+
         this.authService = new K2639217_AuthService(userRepo, customerRepo, sessionManager, dbConn);
         this.productService = new K2639217_ProductService(productRepository, movementRepo, sessionManager, dbConn);
         this.categoryService = new K2639217_CategoryService(categoryRepository, sessionManager);
         this.inventoryService = new K2639217_InventoryService(productRepository, movementRepo, sessionManager, dbConn);
         this.cartService = new K2639217_CartService(
-                new K2639217_CartRepository(), productRepository, sessionManager, dbConn::getConnection);
+                cartRepo, productRepository, sessionManager, dbConn::getConnection, billingService);
+        this.orderService = new K2639217_OrderService(
+                orderRepo, invoiceRepo, cartRepo, productRepository, categoryRepository,
+                slotRepo, customerRepo, movementRepo, billingService, sessionManager,
+                Clock.system(K2639217_OrderService.BUSINESS_ZONE), dbConn::getConnection);
+        this.invoiceService = new K2639217_InvoiceService(invoiceRepo, sessionManager, dbConn::getConnection);
         this.preferences = Preferences.userNodeForPackage(K2639217_Main.class);
     }
 
@@ -546,6 +569,7 @@ public class K2639217_Main {
         }.execute();
 
         final K2639217_ShoppingCartPanel[] cartPanelRef = new K2639217_ShoppingCartPanel[1];
+        final K2639217_CheckoutPanel[] checkoutPanelRef = new K2639217_CheckoutPanel[1];
         K2639217_ProductCataloguePanel cataloguePanel = new K2639217_ProductCataloguePanel(
                 productService,
                 cartService,
@@ -564,7 +588,27 @@ public class K2639217_Main {
                 },
                 refreshCartBadge,
                 null,
-                null
+                null,
+                () -> {
+                    customerCards.show(customerBody, "checkout");
+                    checkoutPanelRef[0].loadCheckout();
+                }
+        );
+        checkoutPanelRef[0] = new K2639217_CheckoutPanel(
+                orderService,
+                invoiceService,
+                cartService,
+                authService,
+                sessionManager,
+                () -> {
+                    customerCards.show(customerBody, "cart");
+                    cartPanelRef[0].refreshCart();
+                },
+                () -> {
+                    customerCards.show(customerBody, "browse");
+                    cataloguePanel.reloadCatalogue();
+                },
+                refreshCartBadge
         );
 
         JPanel overview = new JPanel(new GridBagLayout());
@@ -577,6 +621,7 @@ public class K2639217_Main {
         customerBody.add(overview, "overview");
         customerBody.add(cataloguePanel, "browse");
         customerBody.add(cartPanelRef[0], "cart");
+        customerBody.add(checkoutPanelRef[0], "checkout");
 
         JButton homeBtn = navButton("Home");
         homeBtn.addActionListener(e -> customerCards.show(customerBody, "overview"));

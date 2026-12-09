@@ -24,6 +24,7 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
     private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     private static final BigDecimal MAX_DECIMAL_12_2 = new BigDecimal("9999999999.99");
+    private static final BigDecimal MAX_DECIMAL_14_2 = new BigDecimal("999999999999.99");
 
     private static final class CategoryBucket {
         final K2639217_Category category;
@@ -98,7 +99,7 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
             validateDecimalBounds(bucket.productSubtotal, "Category subtotal");
 
             totalProductSubtotal = totalProductSubtotal.add(lineSubtotal).setScale(2, RoundingMode.HALF_UP);
-            validateDecimalBounds(totalProductSubtotal, "Total product subtotal");
+            validateDecimalBounds(totalProductSubtotal, MAX_DECIMAL_14_2, "Total product subtotal", "DECIMAL(14,2)");
         }
 
         // Step 6: Overall discount eligibility strictly greater than LKR 10,000.00
@@ -169,7 +170,7 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
             totalDeliveryFee = totalDeliveryFee.add(deliveryFee).setScale(2, RoundingMode.HALF_UP);
             totalTax = totalTax.add(taxAmount).setScale(2, RoundingMode.HALF_UP);
             finalPayableAmount = finalPayableAmount.add(categoryPayable).setScale(2, RoundingMode.HALF_UP);
-            validateDecimalBounds(finalPayableAmount, "Final payable amount");
+            validateDecimalBounds(finalPayableAmount, MAX_DECIMAL_14_2, "Final payable amount", "DECIMAL(14,2)");
         }
 
         boolean checkoutEligible = validationErrors.isEmpty() && !summaries.isEmpty();
@@ -216,8 +217,12 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
     }
 
     private void validateDecimalBounds(BigDecimal value, String label) {
-        if (value.compareTo(MAX_DECIMAL_12_2) > 0) {
-            throw new IllegalArgumentException(label + " exceeds supported database DECIMAL(12,2) precision.");
+        validateDecimalBounds(value, MAX_DECIMAL_12_2, label, "DECIMAL(12,2)");
+    }
+
+    private void validateDecimalBounds(BigDecimal value, BigDecimal max, String label, String colType) {
+        if (value.compareTo(max) > 0) {
+            throw new IllegalArgumentException(label + " exceeds supported database " + colType + " precision.");
         }
     }
 }

@@ -25,6 +25,9 @@ public class K2639217_CategoryRepository {
     private static final String FIND_ALL =
             SELECT_COLUMNS + " ORDER BY id";
 
+    private static final String FIND_ALL_LOCKED =
+            SELECT_COLUMNS + " ORDER BY id FOR UPDATE";
+
     private static final String FIND_BY_ID =
             SELECT_COLUMNS + " WHERE id = ?";
 
@@ -54,6 +57,18 @@ public class K2639217_CategoryRepository {
         requireConnection(connection);
         List<K2639217_Category> categories = new ArrayList<>();
         try (PreparedStatement stmt = connection.prepareStatement(FIND_ALL);
+             ResultSet rs = stmt.executeQuery()) {
+            while (rs.next()) {
+                categories.add(mapResultSet(rs));
+            }
+        }
+        return categories;
+    }
+
+    public List<K2639217_Category> findAllLocked(Connection connection) throws SQLException {
+        requireConnection(connection);
+        List<K2639217_Category> categories = new ArrayList<>();
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_ALL_LOCKED);
              ResultSet rs = stmt.executeQuery()) {
             while (rs.next()) {
                 categories.add(mapResultSet(rs));

@@ -38,9 +38,11 @@ public class K2639217_ShoppingCartPanel extends JPanel {
     private final Runnable onCartChanged;
     private final Runnable onGuestSignIn;
     private final Runnable onGuestRegister;
+    private final Runnable onProceedToCheckout;
 
     private JLabel bannerLabel;
     private JButton acknowledgePricesBtn;
+    private JButton proceedToCheckoutBtn;
     private JTable cartTable;
     private DefaultTableModel tableModel;
     private JTable categoryBillingTable;
@@ -68,12 +70,24 @@ public class K2639217_ShoppingCartPanel extends JPanel {
                                       Runnable onCartChanged,
                                       Runnable onGuestSignIn,
                                       Runnable onGuestRegister) {
+        this(cartService, sessionManager, onContinueShopping, onCartChanged,
+                onGuestSignIn, onGuestRegister, null);
+    }
+
+    public K2639217_ShoppingCartPanel(K2639217_CartService cartService,
+                                      K2639217_SessionManager sessionManager,
+                                      Runnable onContinueShopping,
+                                      Runnable onCartChanged,
+                                      Runnable onGuestSignIn,
+                                      Runnable onGuestRegister,
+                                      Runnable onProceedToCheckout) {
         this.cartService = cartService;
         this.sessionManager = sessionManager;
         this.onContinueShopping = onContinueShopping;
         this.onCartChanged = onCartChanged;
         this.onGuestSignIn = onGuestSignIn;
         this.onGuestRegister = onGuestRegister;
+        this.onProceedToCheckout = onProceedToCheckout;
 
         setLayout(new BorderLayout(10, 10));
         setBackground(Color.WHITE);
@@ -119,6 +133,15 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         acknowledgePricesBtn.setVisible(false);
         acknowledgePricesBtn.addActionListener(e -> acknowledgePrices());
 
+        proceedToCheckoutBtn = primaryButton("Proceed to Checkout");
+        proceedToCheckoutBtn.setVisible(false);
+        proceedToCheckoutBtn.setEnabled(false);
+        proceedToCheckoutBtn.addActionListener(e -> {
+            if (onProceedToCheckout != null) {
+                onProceedToCheckout.run();
+            }
+        });
+
         actionsRow.add(incBtn);
         actionsRow.add(decBtn);
         actionsRow.add(editQtyBtn);
@@ -127,6 +150,7 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         actionsRow.add(refreshBtn);
         actionsRow.add(continueBtn);
         actionsRow.add(acknowledgePricesBtn);
+        actionsRow.add(proceedToCheckoutBtn);
 
         bannerLabel = new JLabel("Loading shopping cart...");
         bannerLabel.setFont(BOLD_FONT);
@@ -201,7 +225,7 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         guestNoticeLabel.setFont(UI_FONT);
         guestNoticeLabel.setForeground(TEXT_SECONDARY);
 
-        guestSignInBtn = primaryButton("Sign In");
+        guestSignInBtn = primaryButton("Sign In to Checkout");
         guestSignInBtn.addActionListener(e -> {
             if (onGuestSignIn != null) {
                 onGuestSignIn.run();
@@ -356,6 +380,9 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         boolean unackPrices = cart.hasUnacknowledgedPriceChanges();
         boolean availWarn = cart.hasAvailabilityWarnings();
         acknowledgePricesBtn.setVisible(unackPrices);
+        boolean showCheckout = !sessionManager.isGuest() && onProceedToCheckout != null;
+        proceedToCheckoutBtn.setVisible(showCheckout);
+        proceedToCheckoutBtn.setEnabled(showCheckout && billing.isCheckoutEligible());
 
         if (currentItems.isEmpty()) {
             eligibilityLabel.setForeground(TEXT_SECONDARY);
