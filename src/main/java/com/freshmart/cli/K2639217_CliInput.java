@@ -1,7 +1,6 @@
 package com.freshmart.cli;
 
 import java.io.BufferedReader;
-import java.io.Console;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -175,22 +174,6 @@ public class K2639217_CliInput {
     }
 
     public String readPassword(String prompt) {
-        if (allowSystemConsole) {
-            Console console = System.console();
-            if (console != null) {
-                char[] chars = console.readPassword("%s", prompt);
-                if (chars == null) {
-                    throw new EndOfInputException("End of password input.");
-                }
-                String value = new String(chars);
-                java.util.Arrays.fill(chars, '\0');
-                return value;
-            }
-            out.println("[WARNING] Masked password input is unavailable in this terminal; your input will be visible.");
-            if (!readConfirmation("Continue with visible password input?")) {
-                throw new BackNavigationException();
-            }
-        }
         return readRawLine(prompt);
     }
 
