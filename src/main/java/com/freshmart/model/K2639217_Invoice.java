@@ -31,7 +31,10 @@ public class K2639217_Invoice {
     private BigDecimal totalDeliveryFee = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     private BigDecimal totalTax = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     private BigDecimal finalAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+    private K2639217_OrderStatus orderStatus = K2639217_OrderStatus.CONFIRMED;
     private K2639217_PaymentStatus paymentStatus = K2639217_PaymentStatus.UNPAID;
+    private K2639217_OrderCancellation cancellation;
+    private K2639217_Payment payment;
     private LocalDateTime issueTimestamp;
     private String templateVersion = "v1.0";
     private String pdfPath;
@@ -248,5 +251,36 @@ public class K2639217_Invoice {
         if (summaries != null) {
             categorySummaries.addAll(summaries);
         }
+    }
+
+    public K2639217_OrderStatus getOrderStatus() {
+        return orderStatus;
+    }
+
+    public void setOrderStatus(K2639217_OrderStatus orderStatus) {
+        this.orderStatus = orderStatus;
+    }
+
+    public K2639217_OrderCancellation getCancellation() {
+        return cancellation;
+    }
+
+    public void setCancellation(K2639217_OrderCancellation cancellation) {
+        this.cancellation = cancellation;
+    }
+
+    public K2639217_Payment getPayment() {
+        return payment;
+    }
+
+    public void setPayment(K2639217_Payment payment) {
+        this.payment = payment;
+    }
+
+    public BigDecimal getOutstandingAmount() {
+        if (orderStatus == K2639217_OrderStatus.CANCELLED || paymentStatus == K2639217_PaymentStatus.PAID) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        return finalAmount;
     }
 }

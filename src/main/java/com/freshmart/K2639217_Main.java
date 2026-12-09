@@ -3,8 +3,10 @@ package com.freshmart;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.gui.K2639217_AdminOrderManagementPanel;
 import com.freshmart.gui.K2639217_CategoryPanel;
 import com.freshmart.gui.K2639217_CheckoutPanel;
+import com.freshmart.gui.K2639217_CustomerOrderHistoryPanel;
 import com.freshmart.gui.K2639217_InventoryPanel;
 import com.freshmart.gui.K2639217_ProductCataloguePanel;
 import com.freshmart.gui.K2639217_ProductPanel;
@@ -486,11 +488,14 @@ public class K2639217_Main {
                 categoryRepository, categoryService, authService);
         K2639217_InventoryPanel inventoryPanel = new K2639217_InventoryPanel(
                 productRepository, inventoryService, productService, authService);
+        K2639217_AdminOrderManagementPanel adminOrdersPanel = new K2639217_AdminOrderManagementPanel(
+                orderService, invoiceService);
 
         adminBody.add(overview, "overview");
         adminBody.add(productPanel, "products");
         adminBody.add(categoryPanel, "categories");
         adminBody.add(inventoryPanel, "inventory");
+        adminBody.add(adminOrdersPanel, "orders");
 
         JButton homeBtn = navButton("Home");
         homeBtn.addActionListener(e -> adminCards.show(adminBody, "overview"));
@@ -504,6 +509,12 @@ public class K2639217_Main {
         JButton inventoryBtn = navButton("Inventory");
         inventoryBtn.addActionListener(e -> adminCards.show(adminBody, "inventory"));
 
+        JButton ordersBtn = navButton("Orders");
+        ordersBtn.addActionListener(e -> {
+            adminCards.show(adminBody, "orders");
+            adminOrdersPanel.reloadOrders();
+        });
+
         JButton changePwBtn = navButton("Change Password");
         changePwBtn.addActionListener(e -> showChangePasswordScreen(SCREEN_ADMIN_HOME));
 
@@ -514,6 +525,7 @@ public class K2639217_Main {
         navBar.add(productsBtn);
         navBar.add(categoriesBtn);
         navBar.add(inventoryBtn);
+        navBar.add(ordersBtn);
         navBar.add(changePwBtn);
         navBar.add(logoutBtn);
 
@@ -618,10 +630,14 @@ public class K2639217_Main {
         welcome.setForeground(PRIMARY_GREEN);
         overview.add(welcome);
 
+        K2639217_CustomerOrderHistoryPanel myOrdersPanel = new K2639217_CustomerOrderHistoryPanel(
+                orderService, invoiceService);
+
         customerBody.add(overview, "overview");
         customerBody.add(cataloguePanel, "browse");
         customerBody.add(cartPanelRef[0], "cart");
         customerBody.add(checkoutPanelRef[0], "checkout");
+        customerBody.add(myOrdersPanel, "my_orders");
 
         JButton homeBtn = navButton("Home");
         homeBtn.addActionListener(e -> customerCards.show(customerBody, "overview"));
@@ -637,6 +653,12 @@ public class K2639217_Main {
             cartPanelRef[0].refreshCart();
         });
 
+        JButton myOrdersBtn = navButton("My Orders");
+        myOrdersBtn.addActionListener(e -> {
+            customerCards.show(customerBody, "my_orders");
+            myOrdersPanel.reloadOrders();
+        });
+
         JButton profileBtn = navButton("My Profile");
         profileBtn.addActionListener(e -> showCustomerProfileScreen());
 
@@ -649,6 +671,7 @@ public class K2639217_Main {
         navBar.add(homeBtn);
         navBar.add(browseBtn);
         navBar.add(cartBtn);
+        navBar.add(myOrdersBtn);
         navBar.add(profileBtn);
         navBar.add(changePwBtn);
         navBar.add(logoutBtn);

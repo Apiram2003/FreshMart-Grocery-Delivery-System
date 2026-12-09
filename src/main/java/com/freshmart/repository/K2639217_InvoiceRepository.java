@@ -1,6 +1,7 @@
 package com.freshmart.repository;
 
 import com.freshmart.model.K2639217_Invoice;
+import com.freshmart.model.K2639217_OrderStatus;
 import com.freshmart.model.K2639217_PaymentStatus;
 
 import java.sql.Connection;
@@ -27,7 +28,7 @@ public class K2639217_InvoiceRepository {
             "SELECT i.id, i.order_id, o.code AS order_code, i.invoice_number, i.customer_id, "
             + "i.customer_nic, i.customer_name, i.customer_email, i.customer_contact, "
             + "o.delivery_address, o.delivery_date, dts.slot_name AS delivery_slot_name, "
-            + "o.payment_status, i.total_product_value, i.total_discount, "
+            + "o.status AS order_status, o.payment_status, i.total_product_value, i.total_discount, "
             + "i.total_delivery_fee, i.total_tax, i.final_amount, "
             + "i.issue_timestamp, i.template_version, i.pdf_path, i.create_ts "
             + "FROM invoices i "
@@ -48,6 +49,7 @@ public class K2639217_InvoiceRepository {
             "UPDATE invoices SET invoice_number = ? WHERE id = ?";
 
     private final K2639217_OrderRepository orderRepository;
+    private final K2639217_PaymentRepository paymentRepository = new K2639217_PaymentRepository();
 
     public K2639217_InvoiceRepository() {
         this(new K2639217_OrderRepository());
@@ -137,6 +139,8 @@ public class K2639217_InvoiceRepository {
             K2639217_Invoice invoice = mapRow(rs);
             invoice.setItems(orderRepository.findOrderItems(connection, invoice.getOrderId()));
             invoice.setCategorySummaries(orderRepository.findOrderCategorySummaries(connection, invoice.getOrderId()));
+            invoice.setCancellation(orderRepository.findCancellationByOrderId(connection, invoice.getOrderId()));
+            invoice.setPayment(paymentRepository.findByOrderId(connection, invoice.getOrderId()));
             return invoice;
         }
     }
@@ -158,6 +162,7 @@ public class K2639217_InvoiceRepository {
             invoice.setDeliveryDate(delivDate.toLocalDate());
         }
         invoice.setDeliverySlotName(rs.getString("delivery_slot_name"));
+        invoice.setOrderStatus(K2639217_OrderStatus.fromDbValue(rs.getString("order_status")));
         invoice.setPaymentStatus(K2639217_PaymentStatus.fromDbValue(rs.getString("payment_status")));
         invoice.setTotalProductValue(rs.getBigDecimal("total_product_value"));
         invoice.setTotalDiscount(rs.getBigDecimal("total_discount"));

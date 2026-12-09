@@ -185,7 +185,8 @@ public class K2639217_InvoiceService {
                         ? invoice.getDeliveryDate().format(DATE_FORMAT) : "N/A")
                 + " | Slot: " + safe(invoice.getDeliverySlotName()));
         drawText(cs, bold, 10, margin + 260, y,
-                "Payment: " + invoice.getPaymentMethod() + " (" + invoice.getPaymentStatus().getDisplayName() + ")");
+                "Order: " + invoice.getOrderStatus().getDisplayName()
+                + " | Payment: " + invoice.getPaymentMethod() + " (" + invoice.getPaymentStatus().getDisplayName() + ")");
         y -= 15;
 
         List<String> addressLines = wrapText("Delivery Address: " + safe(invoice.getDeliveryAddress()),
@@ -272,7 +273,7 @@ public class K2639217_InvoiceService {
         }
 
         cs.setNonStrokingColor(LIGHT_BG);
-        cs.addRect(margin + 230, y - 96, contentWidth - 230, 96);
+        cs.addRect(margin + 230, y - 112, contentWidth - 230, 112);
         cs.fill();
 
         cs.setNonStrokingColor(Color.BLACK);
@@ -294,8 +295,12 @@ public class K2639217_InvoiceService {
         drawText(cs, regular, 9.5f, vx, y - 76, "LKR " + invoice.getTotalTax().toPlainString());
 
         cs.setNonStrokingColor(FRESHMART_GREEN);
-        drawText(cs, bold, 10.5f, tx, y - 91, "Final Payable:");
+        drawText(cs, bold, 10.5f, tx, y - 91, "Original Invoice Total:");
         drawText(cs, bold, 10.5f, vx, y - 91, "LKR " + invoice.getFinalAmount().toPlainString());
+
+        cs.setNonStrokingColor(Color.BLACK);
+        drawText(cs, bold, 9.5f, tx, y - 106, "Outstanding Balance:");
+        drawText(cs, bold, 9.5f, vx, y - 106, "LKR " + invoice.getOutstandingAmount().toPlainString());
 
         cs.close();
 

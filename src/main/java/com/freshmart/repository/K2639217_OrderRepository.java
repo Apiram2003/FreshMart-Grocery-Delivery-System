@@ -1,9 +1,12 @@
 package com.freshmart.repository;
 
+import com.freshmart.model.K2639217_CancellationReason;
 import com.freshmart.model.K2639217_Order;
+import com.freshmart.model.K2639217_OrderCancellation;
 import com.freshmart.model.K2639217_OrderCategorySummary;
 import com.freshmart.model.K2639217_OrderItem;
 import com.freshmart.model.K2639217_OrderStatus;
+import com.freshmart.model.K2639217_OrderStatusHistory;
 import com.freshmart.model.K2639217_PaymentStatus;
 
 import java.sql.Connection;
@@ -45,8 +48,66 @@ public class K2639217_OrderRepository {
             + "LEFT JOIN delivery_time_slots dts ON o.delivery_slot_id = dts.id ";
 
     private static final String FIND_BY_ID = BASE_ORDER_SELECT + "WHERE o.id = ?";
+    private static final String FIND_BY_ID_LOCKED = BASE_ORDER_SELECT + "WHERE o.id = ? FOR UPDATE";
     private static final String FIND_BY_CODE = BASE_ORDER_SELECT + "WHERE UPPER(o.code) = UPPER(?)";
     private static final String FIND_BY_TOKEN = BASE_ORDER_SELECT + "WHERE o.checkout_token = ?";
+
+    private static final String UPDATE_ORDER_STATUS =
+            "UPDATE orders SET status = ? WHERE id = ?";
+
+    private static final String UPDATE_ORDER_STATUS_AND_PAYMENT =
+            "UPDATE orders SET status = ?, payment_status = ? WHERE id = ?";
+
+    private static final String FIND_STATUS_HISTORY =
+            "SELECT id, order_id, from_status, to_status, changed_by, notes, create_ts "
+            + "FROM order_status_history WHERE order_id = ? ORDER BY create_ts ASC, id ASC";
+
+    private static final String INSERT_CANCELLATION =
+            "INSERT INTO order_cancellations (order_id, reason_code, notes, responsible_user, stock_restored) "
+            + "VALUES (?, ?, ?, ?, ?)";
+
+    private static final String FIND_CANCELLATION_BY_ORDER =
+            "SELECT id, order_id, reason_code, notes, responsible_user, stock_restored, create_ts "
+            + "FROM order_cancellations WHERE order_id = ?";
+
+    private final K2639217_PaymentRepository paymentRepository = new K2639217_PaymentRepository();
+
+    public static final class OrderPage {
+        private final List<K2639217_Order> items;
+        private final int currentPage;
+        private final int pageSize;
+        private final int totalItems;
+        private final int totalPages;
+
+        public OrderPage(List<K2639217_Order> items, int currentPage, int pageSize,
+                         int totalItems, int totalPages) {
+            this.items = new ArrayList<>(items);
+            this.currentPage = currentPage;
+            this.pageSize = pageSize;
+            this.totalItems = totalItems;
+            this.totalPages = totalPages;
+        }
+
+        public List<K2639217_Order> getItems() {
+            return new ArrayList<>(items);
+        }
+
+        public int getCurrentPage() {
+            return currentPage;
+        }
+
+        public int getPageSize() {
+            return pageSize;
+        }
+
+        public int getTotalItems() {
+            return totalItems;
+        }
+
+        public int getTotalPages() {
+            return totalPages;
+        }
+    }
 
     private static final String INSERT_ORDER =
             "INSERT INTO orders (code, checkout_token, customer_id, customer_nic, customer_name, "
@@ -103,6 +164,200 @@ public class K2639217_OrderRepository {
         try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_ID)) {
             stmt.setLong(1, orderId);
             return executeSingleOrderQuery(connection, stmt);
+        }
+    }
+
+    public K2639217_Order findByIdLocked(Connection connection, long orderId) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_ID_LOCKED)) {
+            stmt.setLong(1, orderId);
+            return executeSingleOrderQuery(connection, stmt);
+        }
+    }
+
+    public void updateOrderStatus(Connection connection, long orderId,
+                                  K2639217_OrderStatus status) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        try (PreparedStatement stmt = connection.prepareStatement(UPDATE_ORDER_STATUS)) {
+            stmt.setString(1, status.name());
+            stmt.setLong(2, orderId);
+            stmt.executeUpdate();
+        }
+    }
+
+    public void updateOrderStatusAndPaymentStatus(Connection connection, long orderId,
+                                                  K2639217_OrderStatus status,
+                                                  K2639217_PaymentStatus paymentStatus) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        try (PreparedStatement stmt = connection.prepareStatement(UPDATE_ORDER_STATUS_AND_PAYMENT)) {
+            stmt.setString(1, status.name());
+            stmt.setString(2, paymentStatus.name());
+            stmt.setLong(3, orderId);
+            stmt.executeUpdate();
+        }
+    }
+
+    public void insertCancellation(Connection connection,
+                                   K2639217_OrderCancellation cancellation) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        Objects.requireNonNull(cancellation, "Cancellation must not be null.");
+        try (PreparedStatement stmt = connection.prepareStatement(INSERT_CANCELLATION, Statement.RETURN_GENERATED_KEYS)) {
+            stmt.setLong(1, cancellation.getOrderId());
+            stmt.setString(2, cancellation.getReasonCode().name());
+            if (cancellation.getNotes() != null && !cancellation.getNotes().isBlank()) {
+                stmt.setString(3, cancellation.getNotes().trim());
+            } else {
+                stmt.setNull(3, Types.VARCHAR);
+            }
+            stmt.setString(4, cancellation.getResponsibleUser());
+            stmt.setInt(5, cancellation.isStockRestored() ? 1 : 0);
+            stmt.executeUpdate();
+            try (ResultSet keys = stmt.getGeneratedKeys()) {
+                if (keys.next()) {
+                    cancellation.setId(keys.getLong(1));
+                }
+            }
+        }
+    }
+
+    public K2639217_OrderCancellation findCancellationByOrderId(Connection connection,
+                                                                long orderId) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_CANCELLATION_BY_ORDER)) {
+            stmt.setLong(1, orderId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                K2639217_OrderCancellation c = new K2639217_OrderCancellation();
+                c.setId(rs.getLong("id"));
+                c.setOrderId(rs.getLong("order_id"));
+                c.setReasonCode(K2639217_CancellationReason.fromDbValue(rs.getString("reason_code")));
+                c.setNotes(rs.getString("notes"));
+                c.setResponsibleUser(rs.getString("responsible_user"));
+                c.setStockRestored(rs.getInt("stock_restored") == 1);
+                Timestamp ts = rs.getTimestamp("create_ts");
+                if (ts != null) {
+                    c.setCreatedAt(ts.toLocalDateTime());
+                }
+                return c;
+            }
+        }
+    }
+
+    public List<K2639217_OrderStatusHistory> findStatusHistory(Connection connection,
+                                                               long orderId) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        List<K2639217_OrderStatusHistory> history = new ArrayList<>();
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_STATUS_HISTORY)) {
+            stmt.setLong(1, orderId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    K2639217_OrderStatusHistory h = new K2639217_OrderStatusHistory();
+                    h.setId(rs.getLong("id"));
+                    h.setOrderId(rs.getLong("order_id"));
+                    String from = rs.getString("from_status");
+                    h.setFromStatus(from != null ? K2639217_OrderStatus.fromDbValue(from) : null);
+                    h.setToStatus(K2639217_OrderStatus.fromDbValue(rs.getString("to_status")));
+                    h.setChangedBy(rs.getString("changed_by"));
+                    h.setNotes(rs.getString("notes"));
+                    Timestamp ts = rs.getTimestamp("create_ts");
+                    if (ts != null) {
+                        h.setCreatedAt(ts.toLocalDateTime());
+                    }
+                    history.add(h);
+                }
+            }
+        }
+        return history;
+    }
+
+    public OrderPage findOrders(Connection connection, Long customerId, String searchTerm,
+                                K2639217_OrderStatus status, K2639217_PaymentStatus paymentStatus,
+                                LocalDate deliveryDate, LocalDate orderFromDate, LocalDate orderToDate,
+                                int page, int pageSize) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> params = new ArrayList<>();
+
+        if (customerId != null) {
+            where.append(" AND o.customer_id = ?");
+            params.add(customerId);
+        }
+        if (searchTerm != null && !searchTerm.isBlank()) {
+            String term = searchTerm.trim();
+            where.append(" AND (UPPER(o.code) LIKE UPPER(?) OR LOWER(o.customer_name) LIKE LOWER(?) OR CAST(o.customer_id AS CHAR) = ?)");
+            params.add("%" + term + "%");
+            params.add("%" + term + "%");
+            params.add(term);
+        }
+        if (status != null) {
+            where.append(" AND o.status = ?");
+            params.add(status.name());
+        }
+        if (paymentStatus != null) {
+            where.append(" AND o.payment_status = ?");
+            params.add(paymentStatus.name());
+        }
+        if (deliveryDate != null) {
+            where.append(" AND o.delivery_date = ?");
+            params.add(Date.valueOf(deliveryDate));
+        }
+        if (orderFromDate != null) {
+            where.append(" AND o.order_date >= ?");
+            params.add(Date.valueOf(orderFromDate));
+        }
+        if (orderToDate != null) {
+            where.append(" AND o.order_date <= ?");
+            params.add(Date.valueOf(orderToDate));
+        }
+
+        int totalItems = 0;
+        String countSql = "SELECT COUNT(*) FROM orders o" + where;
+        try (PreparedStatement countStmt = connection.prepareStatement(countSql)) {
+            bindParams(countStmt, params);
+            try (ResultSet rs = countStmt.executeQuery()) {
+                if (rs.next()) {
+                    totalItems = rs.getInt(1);
+                }
+            }
+        }
+
+        int effectiveSize = pageSize > 0 ? pageSize : 20;
+        int totalPages = totalItems == 0 ? 1 : (int) Math.ceil((double) totalItems / effectiveSize);
+        int safePage = Math.max(1, Math.min(page, totalPages));
+        int offset = (safePage - 1) * effectiveSize;
+
+        String dataSql = BASE_ORDER_SELECT + where + " ORDER BY o.create_ts DESC, o.id DESC LIMIT ? OFFSET ?";
+        List<K2639217_Order> orders = new ArrayList<>();
+        try (PreparedStatement dataStmt = connection.prepareStatement(dataSql)) {
+            List<Object> dataParams = new ArrayList<>(params);
+            dataParams.add(effectiveSize);
+            dataParams.add(offset);
+            bindParams(dataStmt, dataParams);
+            try (ResultSet rs = dataStmt.executeQuery()) {
+                while (rs.next()) {
+                    K2639217_Order order = mapOrderRow(rs);
+                    order.setItems(findOrderItems(connection, order.getOrderId()));
+                    orders.add(order);
+                }
+            }
+        }
+        return new OrderPage(orders, safePage, effectiveSize, totalItems, totalPages);
+    }
+
+    private void bindParams(PreparedStatement stmt, List<Object> params) throws SQLException {
+        for (int i = 0; i < params.size(); i++) {
+            Object val = params.get(i);
+            if (val instanceof Long) {
+                stmt.setLong(i + 1, (Long) val);
+            } else if (val instanceof Integer) {
+                stmt.setInt(i + 1, (Integer) val);
+            } else if (val instanceof Date) {
+                stmt.setDate(i + 1, (Date) val);
+            } else {
+                stmt.setString(i + 1, val.toString());
+            }
         }
     }
 
@@ -339,6 +594,9 @@ public class K2639217_OrderRepository {
             K2639217_Order order = mapOrderRow(rs);
             order.setItems(findOrderItems(connection, order.getOrderId()));
             order.setCategorySummaries(findOrderCategorySummaries(connection, order.getOrderId()));
+            order.setStatusHistories(findStatusHistory(connection, order.getOrderId()));
+            order.setCancellation(findCancellationByOrderId(connection, order.getOrderId()));
+            order.setPayment(paymentRepository.findByOrderId(connection, order.getOrderId()));
             return order;
         }
     }

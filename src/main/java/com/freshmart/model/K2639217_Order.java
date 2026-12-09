@@ -44,6 +44,9 @@ public class K2639217_Order {
     private LocalDateTime updatedAt;
     private final List<K2639217_OrderItem> items = new ArrayList<>();
     private final List<K2639217_OrderCategorySummary> categorySummaries = new ArrayList<>();
+    private final List<K2639217_OrderStatusHistory> statusHistories = new ArrayList<>();
+    private K2639217_OrderCancellation cancellation;
+    private K2639217_Payment payment;
 
     private static BigDecimal scale2(BigDecimal val) {
         return val == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
@@ -278,5 +281,53 @@ public class K2639217_Order {
         if (summaries != null) {
             categorySummaries.addAll(summaries);
         }
+    }
+
+    public List<K2639217_OrderStatusHistory> getStatusHistories() {
+        return Collections.unmodifiableList(statusHistories);
+    }
+
+    public void setStatusHistories(List<K2639217_OrderStatusHistory> histories) {
+        statusHistories.clear();
+        if (histories != null) {
+            statusHistories.addAll(histories);
+        }
+    }
+
+    public K2639217_OrderCancellation getCancellation() {
+        return cancellation;
+    }
+
+    public void setCancellation(K2639217_OrderCancellation cancellation) {
+        this.cancellation = cancellation;
+    }
+
+    public K2639217_Payment getPayment() {
+        return payment;
+    }
+
+    public void setPayment(K2639217_Payment payment) {
+        this.payment = payment;
+    }
+
+    public BigDecimal getOutstandingAmount() {
+        if (status == K2639217_OrderStatus.CANCELLED || paymentStatus == K2639217_PaymentStatus.PAID) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        return finalPayable;
+    }
+
+    public boolean isOverdue(LocalDate currentDate, LocalTime currentTime) {
+        if (status == K2639217_OrderStatus.DELIVERED || status == K2639217_OrderStatus.CANCELLED) {
+            return false;
+        }
+        if (deliveryDate == null || currentDate == null) {
+            return false;
+        }
+        if (currentDate.isAfter(deliveryDate)) {
+            return true;
+        }
+        return currentDate.isEqual(deliveryDate) && slotEndTime != null
+                && currentTime != null && currentTime.isAfter(slotEndTime);
     }
 }

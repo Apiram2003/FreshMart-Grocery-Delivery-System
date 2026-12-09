@@ -3,6 +3,7 @@ package com.freshmart.service;
 import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
 import com.freshmart.model.K2639217_BillingResult;
+import com.freshmart.model.K2639217_CancellationReason;
 import com.freshmart.model.K2639217_Cart;
 import com.freshmart.model.K2639217_CartItem;
 import com.freshmart.model.K2639217_Category;
@@ -11,9 +12,11 @@ import com.freshmart.model.K2639217_Customer;
 import com.freshmart.model.K2639217_DeliveryTimeSlot;
 import com.freshmart.model.K2639217_Invoice;
 import com.freshmart.model.K2639217_Order;
+import com.freshmart.model.K2639217_OrderCancellation;
 import com.freshmart.model.K2639217_OrderCategorySummary;
 import com.freshmart.model.K2639217_OrderItem;
 import com.freshmart.model.K2639217_OrderStatus;
+import com.freshmart.model.K2639217_Payment;
 import com.freshmart.model.K2639217_PaymentStatus;
 import com.freshmart.model.K2639217_Product;
 import com.freshmart.model.K2639217_StockMovement;
@@ -23,6 +26,7 @@ import com.freshmart.repository.K2639217_CustomerRepository;
 import com.freshmart.repository.K2639217_DeliveryTimeSlotRepository;
 import com.freshmart.repository.K2639217_InvoiceRepository;
 import com.freshmart.repository.K2639217_OrderRepository;
+import com.freshmart.repository.K2639217_PaymentRepository;
 import com.freshmart.repository.K2639217_ProductRepository;
 import com.freshmart.repository.K2639217_StockMovementRepository;
 import com.freshmart.session.K2639217_SessionManager;
@@ -33,13 +37,19 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -53,10 +63,35 @@ public class K2639217_OrderService {
     public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Colombo");
     public static final int MIN_LEAD_DAYS = 1;
     public static final int MAX_LEAD_DAYS = 14;
+    public static final int DEFAULT_ORDER_PAGE_SIZE = 20;
     private static final String CONTACT_REGEX = "^(?:0\\d{9}|\\+94\\d{9})$";
+
+    private static final Map<K2639217_OrderStatus, Set<K2639217_OrderStatus>> PERMITTED_TRANSITIONS =
+            new EnumMap<>(K2639217_OrderStatus.class);
+    private static final Set<K2639217_OrderStatus> CANCELLABLE_STATUSES = EnumSet.of(
+            K2639217_OrderStatus.CONFIRMED,
+            K2639217_OrderStatus.PROCESSING,
+            K2639217_OrderStatus.PACKED
+    );
+
+    static {
+        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.CONFIRMED,
+                EnumSet.of(K2639217_OrderStatus.PROCESSING, K2639217_OrderStatus.CANCELLED));
+        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.PROCESSING,
+                EnumSet.of(K2639217_OrderStatus.PACKED, K2639217_OrderStatus.CANCELLED));
+        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.PACKED,
+                EnumSet.of(K2639217_OrderStatus.OUT_FOR_DELIVERY, K2639217_OrderStatus.CANCELLED));
+        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.OUT_FOR_DELIVERY,
+                EnumSet.of(K2639217_OrderStatus.DELIVERED));
+        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.DELIVERED,
+                EnumSet.noneOf(K2639217_OrderStatus.class));
+        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.CANCELLED,
+                EnumSet.noneOf(K2639217_OrderStatus.class));
+    }
 
     private final K2639217_OrderRepository orderRepository;
     private final K2639217_InvoiceRepository invoiceRepository;
+    private final K2639217_PaymentRepository paymentRepository;
     private final K2639217_CartRepository cartRepository;
     private final K2639217_ProductRepository productRepository;
     private final K2639217_CategoryRepository categoryRepository;
@@ -98,12 +133,14 @@ public class K2639217_OrderService {
         private final String instructions;
         private final List<K2639217_CartItem> items;
         private final K2639217_BillingResult billingResult;
+        private final String reviewFingerprint;
 
         public OrderReviewSnapshot(String checkoutToken, K2639217_Customer customer,
                                    String deliveryAddress, String deliveryContact,
                                    LocalDate deliveryDate, K2639217_DeliveryTimeSlot deliverySlot,
                                    String instructions, List<K2639217_CartItem> items,
-                                   K2639217_BillingResult billingResult) {
+                                   K2639217_BillingResult billingResult,
+                                   String reviewFingerprint) {
             this.checkoutToken = checkoutToken;
             this.customer = customer;
             this.deliveryAddress = deliveryAddress;
@@ -113,6 +150,11 @@ public class K2639217_OrderService {
             this.instructions = instructions;
             this.items = new ArrayList<>(items);
             this.billingResult = billingResult;
+            this.reviewFingerprint = reviewFingerprint;
+        }
+
+        public String getReviewFingerprint() {
+            return reviewFingerprint;
         }
 
         public String getCheckoutToken() {
@@ -206,8 +248,28 @@ public class K2639217_OrderService {
                                  K2639217_SessionManager sessionManager,
                                  Clock clock,
                                  ConnectionSupplier connectionSupplier) {
+        this(orderRepository, invoiceRepository, new K2639217_PaymentRepository(),
+                cartRepository, productRepository, categoryRepository,
+                slotRepository, customerRepository, movementRepository,
+                billingService, sessionManager, clock, connectionSupplier);
+    }
+
+    public K2639217_OrderService(K2639217_OrderRepository orderRepository,
+                                 K2639217_InvoiceRepository invoiceRepository,
+                                 K2639217_PaymentRepository paymentRepository,
+                                 K2639217_CartRepository cartRepository,
+                                 K2639217_ProductRepository productRepository,
+                                 K2639217_CategoryRepository categoryRepository,
+                                 K2639217_DeliveryTimeSlotRepository slotRepository,
+                                 K2639217_CustomerRepository customerRepository,
+                                 K2639217_StockMovementRepository movementRepository,
+                                 K2639217_BillingService billingService,
+                                 K2639217_SessionManager sessionManager,
+                                 Clock clock,
+                                 ConnectionSupplier connectionSupplier) {
         this.orderRepository = Objects.requireNonNull(orderRepository);
         this.invoiceRepository = Objects.requireNonNull(invoiceRepository);
+        this.paymentRepository = Objects.requireNonNull(paymentRepository);
         this.cartRepository = Objects.requireNonNull(cartRepository);
         this.productRepository = Objects.requireNonNull(productRepository);
         this.categoryRepository = Objects.requireNonNull(categoryRepository);
@@ -320,6 +382,11 @@ public class K2639217_OrderService {
             throw new IllegalArgumentException(String.join("\n", billing.getValidationErrors()));
         }
 
+        String fingerprint = computeReviewFingerprint(
+                items, billing, deliveryDate, slot,
+                deliveryAddress.trim(), deliveryContact.trim(),
+                instructions == null ? null : instructions.trim());
+
         return new OrderReviewSnapshot(
                 UUID.randomUUID().toString(),
                 customer,
@@ -329,7 +396,8 @@ public class K2639217_OrderService {
                 slot,
                 instructions == null ? null : instructions.trim(),
                 items,
-                billing
+                billing,
+                fingerprint
         );
     }
 
@@ -451,12 +519,16 @@ public class K2639217_OrderService {
                     liveBilling);
         }
 
-        // 9. Verify confirmed review matches current billing
-        if (liveBilling.getFinalPayableAmount().compareTo(review.getExpectedFinalPayable()) != 0) {
+        // 9. Verify confirmed review matches current billing and full review fingerprint
+        String liveFingerprint = computeReviewFingerprint(
+                lockedItems, liveBilling, review.getDeliveryDate(), slot,
+                review.getDeliveryAddress().trim(), review.getDeliveryContact().trim(),
+                review.getInstructions() == null ? null : review.getInstructions().trim());
+        if (liveBilling.getFinalPayableAmount().compareTo(review.getExpectedFinalPayable()) != 0
+                || !liveFingerprint.equals(review.getReviewFingerprint())) {
             throw new ReviewChangedException(
-                    "Prices or category rules changed since your review (was LKR "
-                            + review.getExpectedFinalPayable().toPlainString()
-                            + ", now LKR " + liveBilling.getFinalPayableAmount().toPlainString()
+                    "Order details, item quantities, prices, or category rules changed since your review "
+                            + "(current payable: LKR " + liveBilling.getFinalPayableAmount().toPlainString()
                             + "). Please review and confirm again.",
                     liveBilling);
         }
@@ -598,15 +670,374 @@ public class K2639217_OrderService {
     }
 
     public K2639217_Order getOrderById(long orderId) throws SQLException {
+        try (Connection connection = connectionSupplier.open()) {
+            return getOrderById(connection, orderId);
+        }
+    }
+
+    public K2639217_Order getOrderById(Connection connection, long orderId) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
         if (!sessionManager.isAdministrator() && !sessionManager.isCustomer()) {
             throw new SecurityException("Authentication is required.");
         }
-        try (Connection connection = connectionSupplier.open()) {
-            K2639217_Order order = orderRepository.findById(connection, orderId);
-            if (order != null && sessionManager.isCustomer()) {
-                sessionManager.requireCustomerOwnership(order.getCustomerId());
-            }
-            return order;
+        K2639217_Order order = orderRepository.findById(connection, orderId);
+        if (order != null && sessionManager.isCustomer()) {
+            sessionManager.requireCustomerOwnership(order.getCustomerId());
         }
+        return order;
+    }
+
+    public K2639217_OrderRepository.OrderPage getCustomerOrders(String searchTerm,
+                                                               K2639217_OrderStatus status,
+                                                               LocalDate fromDate,
+                                                               LocalDate toDate,
+                                                               int page) throws SQLException {
+        try (Connection connection = connectionSupplier.open()) {
+            return getCustomerOrders(connection, searchTerm, status, fromDate, toDate, page);
+        }
+    }
+
+    public K2639217_OrderRepository.OrderPage getCustomerOrders(Connection connection,
+                                                               String searchTerm,
+                                                               K2639217_OrderStatus status,
+                                                               LocalDate fromDate,
+                                                               LocalDate toDate,
+                                                               int page) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireCustomer();
+        return orderRepository.findOrders(
+                connection, sessionManager.getCustomerId(), searchTerm,
+                status, null, null, fromDate, toDate, page, DEFAULT_ORDER_PAGE_SIZE);
+    }
+
+    public K2639217_OrderRepository.OrderPage getAdminOrders(String searchTerm,
+                                                            K2639217_OrderStatus status,
+                                                            K2639217_PaymentStatus paymentStatus,
+                                                            LocalDate deliveryDate,
+                                                            LocalDate orderFromDate,
+                                                            LocalDate orderToDate,
+                                                            int page) throws SQLException {
+        try (Connection connection = connectionSupplier.open()) {
+            return getAdminOrders(connection, searchTerm, status, paymentStatus,
+                    deliveryDate, orderFromDate, orderToDate, page);
+        }
+    }
+
+    public K2639217_OrderRepository.OrderPage getAdminOrders(Connection connection,
+                                                            String searchTerm,
+                                                            K2639217_OrderStatus status,
+                                                            K2639217_PaymentStatus paymentStatus,
+                                                            LocalDate deliveryDate,
+                                                            LocalDate orderFromDate,
+                                                            LocalDate orderToDate,
+                                                            int page) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
+        return orderRepository.findOrders(
+                connection, null, searchTerm, status, paymentStatus,
+                deliveryDate, orderFromDate, orderToDate, page, DEFAULT_ORDER_PAGE_SIZE);
+    }
+
+    public Set<K2639217_OrderStatus> getPermittedNextStatuses(K2639217_OrderStatus current) {
+        if (current == null) {
+            return Collections.emptySet();
+        }
+        return Collections.unmodifiableSet(PERMITTED_TRANSITIONS.getOrDefault(
+                current, EnumSet.noneOf(K2639217_OrderStatus.class)));
+    }
+
+    public List<K2639217_OrderStatus> getPermittedProgressionStatuses(K2639217_OrderStatus current) {
+        List<K2639217_OrderStatus> list = new ArrayList<>();
+        for (K2639217_OrderStatus candidate : getPermittedNextStatuses(current)) {
+            if (candidate != K2639217_OrderStatus.CANCELLED) {
+                list.add(candidate);
+            }
+        }
+        return list;
+    }
+
+    public boolean isOrderCancellable(K2639217_OrderStatus status) {
+        return status != null && CANCELLABLE_STATUSES.contains(status);
+    }
+
+    public K2639217_Order progressOrderStatus(long orderId, K2639217_OrderStatus targetStatus,
+                                              String notes, BigDecimal receivedCodAmount) throws SQLException {
+        sessionManager.requireAdministrator();
+        try (Connection connection = connectionSupplier.open()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                K2639217_Order updated = progressOrderStatus(connection, orderId, targetStatus, notes, receivedCodAmount);
+                connection.commit();
+                return updated;
+            } catch (SQLException | RuntimeException ex) {
+                connection.rollback();
+                throw ex;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
+        }
+    }
+
+    public K2639217_Order progressOrderStatus(Connection connection, long orderId,
+                                              K2639217_OrderStatus targetStatus,
+                                              String notes, BigDecimal receivedCodAmount) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        sessionManager.requireAdministrator();
+        if (targetStatus == null) {
+            throw new IllegalArgumentException("Target order status is required.");
+        }
+        if (targetStatus == K2639217_OrderStatus.CANCELLED) {
+            throw new IllegalArgumentException("Use cancelOrder() for order cancellations.");
+        }
+        if (notes != null && notes.length() > 200) {
+            throw new IllegalArgumentException("Status notes must not exceed 200 characters.");
+        }
+
+        K2639217_Order order = orderRepository.findByIdLocked(connection, orderId);
+        if (order == null) {
+            throw new IllegalArgumentException("Order not found (ID: " + orderId + ").");
+        }
+
+        K2639217_OrderStatus current = order.getStatus();
+        Set<K2639217_OrderStatus> allowed = PERMITTED_TRANSITIONS.getOrDefault(
+                current, EnumSet.noneOf(K2639217_OrderStatus.class));
+        if (!allowed.contains(targetStatus)) {
+            throw new IllegalStateException("Invalid status transition from "
+                    + current.getDisplayName() + " to " + targetStatus.getDisplayName() + ".");
+        }
+
+        LocalDate today = LocalDate.now(clock);
+        LocalTime now = LocalTime.now(clock);
+        boolean isLate = order.getDeliveryDate() != null
+                && (today.isAfter(order.getDeliveryDate())
+                || (today.isEqual(order.getDeliveryDate())
+                && order.getSlotEndTime() != null && now.isAfter(order.getSlotEndTime())));
+
+        if (targetStatus == K2639217_OrderStatus.OUT_FOR_DELIVERY) {
+            if (order.getDeliveryDate() != null && today.isBefore(order.getDeliveryDate())) {
+                throw new IllegalStateException("Out for Delivery is not permitted before the scheduled delivery date ("
+                        + order.getDeliveryDate() + ").");
+            }
+            if (isLate && (notes == null || notes.isBlank())) {
+                throw new IllegalArgumentException("A reason is required for late dispatch after the scheduled delivery slot.");
+            }
+        }
+
+        String adminActor = sessionManager.getUserId() + ":" + sessionManager.getActorIdentifier();
+        if (adminActor.length() > 100) {
+            adminActor = adminActor.substring(0, 100);
+        }
+
+        if (targetStatus == K2639217_OrderStatus.DELIVERED) {
+            if (order.getDeliveryDate() != null && today.isBefore(order.getDeliveryDate())) {
+                throw new IllegalStateException("Delivery confirmation is not permitted before the scheduled delivery date ("
+                        + order.getDeliveryDate() + ").");
+            }
+            if (isLate && (notes == null || notes.isBlank())) {
+                throw new IllegalArgumentException("A reason is required for late delivery after the scheduled delivery slot.");
+            }
+            if (order.getPaymentStatus() == K2639217_PaymentStatus.PAID
+                    || paymentRepository.findByOrderId(connection, orderId) != null) {
+                throw new IllegalStateException("Payment has already been recorded for this order.");
+            }
+            if (receivedCodAmount == null || receivedCodAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Full Cash on Delivery payment amount is required upon delivery.");
+            }
+            if (receivedCodAmount.setScale(2, RoundingMode.HALF_UP).compareTo(order.getFinalPayable()) != 0) {
+                throw new IllegalArgumentException("Received COD amount (LKR "
+                        + receivedCodAmount.setScale(2, RoundingMode.HALF_UP).toPlainString()
+                        + ") must exactly equal the final payable amount (LKR "
+                        + order.getFinalPayable().toPlainString() + ").");
+            }
+
+            K2639217_Payment payment = new K2639217_Payment();
+            payment.setOrderId(orderId);
+            payment.setAmount(order.getFinalPayable());
+            payment.setMethod(K2639217_Payment.METHOD_COD);
+            payment.setPaidAt(LocalDateTime.now(clock));
+            payment.setConfirmedBy(adminActor);
+            payment.setNotes(notes);
+            paymentRepository.insertPayment(connection, payment);
+
+            orderRepository.updateOrderStatusAndPaymentStatus(
+                    connection, orderId, K2639217_OrderStatus.DELIVERED, K2639217_PaymentStatus.PAID);
+        } else {
+            orderRepository.updateOrderStatus(connection, orderId, targetStatus);
+        }
+
+        orderRepository.insertOrderStatusHistory(connection, orderId, current, targetStatus, adminActor, notes);
+        return orderRepository.findById(connection, orderId);
+    }
+
+    public K2639217_Order cancelOrder(long orderId, K2639217_CancellationReason reason,
+                                      String notes) throws SQLException {
+        if (!sessionManager.isCustomer() && !sessionManager.isAdministrator()) {
+            throw new SecurityException("Only authenticated customers or administrators may cancel orders.");
+        }
+        try (Connection connection = connectionSupplier.open()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                K2639217_Order cancelled = cancelOrder(connection, orderId, reason, notes);
+                connection.commit();
+                return cancelled;
+            } catch (SQLException | RuntimeException ex) {
+                connection.rollback();
+                throw ex;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
+        }
+    }
+
+    public K2639217_Order cancelOrder(Connection connection, long orderId,
+                                      K2639217_CancellationReason reason,
+                                      String notes) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        if (!sessionManager.isCustomer() && !sessionManager.isAdministrator()) {
+            throw new SecurityException("Only authenticated customers or administrators may cancel orders.");
+        }
+        if (reason == null) {
+            throw new IllegalArgumentException("Cancellation reason is required.");
+        }
+        if (sessionManager.isCustomer() && reason.isAdminOnly()) {
+            throw new SecurityException("Selected cancellation reason is restricted to administrators.");
+        }
+        if (notes != null && notes.length() > 500) {
+            throw new IllegalArgumentException("Cancellation notes must not exceed 500 characters.");
+        }
+        if (reason == K2639217_CancellationReason.OTHER && (notes == null || notes.isBlank())) {
+            throw new IllegalArgumentException("Explanatory notes are required when 'Other' cancellation reason is selected.");
+        }
+
+        // Lock order row first
+        K2639217_Order order = orderRepository.findByIdLocked(connection, orderId);
+        if (order == null) {
+            throw new IllegalArgumentException("Order not found (ID: " + orderId + ").");
+        }
+        if (sessionManager.isCustomer()) {
+            sessionManager.requireCustomerOwnership(order.getCustomerId());
+        }
+
+        K2639217_OrderStatus prevStatus = order.getStatus();
+        if (!CANCELLABLE_STATUSES.contains(prevStatus)) {
+            throw new IllegalStateException("Order cannot be cancelled from status: " + prevStatus.getDisplayName() + ".");
+        }
+        if (orderRepository.findCancellationByOrderId(connection, orderId) != null) {
+            throw new IllegalStateException("Order cancellation has already been processed.");
+        }
+
+        // Lock affected products in ascending product_id order and restore stock exactly once
+        List<K2639217_OrderItem> items = new ArrayList<>(order.getItems());
+        items.sort(Comparator.comparingLong(K2639217_OrderItem::getProductId));
+
+        String actorLabel = sessionManager.getUserId() + ":" + sessionManager.getActorIdentifier();
+        if (actorLabel.length() > 100) {
+            actorLabel = actorLabel.substring(0, 100);
+        }
+
+        for (K2639217_OrderItem item : items) {
+            K2639217_Product product = productRepository.findByIdLocked(connection, item.getProductId());
+            if (product == null) {
+                throw new IllegalStateException("Product missing during cancellation stock restoration (ID: "
+                        + item.getProductId() + ").");
+            }
+            int prevQty = product.getStockQuantity();
+            int restoredQty = item.getQuantity();
+            int newQty = Math.addExact(prevQty, restoredQty);
+
+            // Restore physical stock while preserving softDelete and manualStockStatusOverride
+            product.setStockQuantity(newQty);
+            product.setStockStatus(product.computeEffectiveStockStatus());
+            productRepository.updateStockState(connection, product);
+
+            K2639217_StockMovement movement = new K2639217_StockMovement();
+            movement.setProductId(product.getProductId());
+            movement.setProductCode(product.getProductCode());
+            movement.setProductName(product.getProductName());
+            movement.setCategoryCode(product.getCategory() != null ? product.getCategory().getCodePrefix() : null);
+            movement.setMovementType(K2639217_StockMovement.MovementType.ORDER_CANCELLATION);
+            movement.setPreviousQuantity(prevQty);
+            movement.setQuantityChange(restoredQty);
+            movement.setQuantity(restoredQty);
+            movement.setNewQuantity(newQty);
+            movement.setReason("Cancel " + order.getOrderCode() + " (" + reason.name() + ")");
+            movement.setRelatedOrderId(orderId);
+            movement.setResponsibleUserId(sessionManager.getUserId());
+            movement.setAdministrator(actorLabel);
+            movementRepository.insertMovement(connection, movement);
+        }
+
+        K2639217_OrderCancellation cancellation = new K2639217_OrderCancellation();
+        cancellation.setOrderId(orderId);
+        cancellation.setReasonCode(reason);
+        cancellation.setNotes(notes == null ? null : notes.trim());
+        cancellation.setResponsibleUser(actorLabel);
+        cancellation.setStockRestored(true);
+        orderRepository.insertCancellation(connection, cancellation);
+
+        orderRepository.updateOrderStatusAndPaymentStatus(
+                connection, orderId, K2639217_OrderStatus.CANCELLED, K2639217_PaymentStatus.CANCELLED);
+
+        String historyNote = reason.name() + (notes != null && !notes.isBlank() ? ": " + notes.trim() : "");
+        if (historyNote.length() > 200) {
+            historyNote = historyNote.substring(0, 200);
+        }
+        orderRepository.insertOrderStatusHistory(
+                connection, orderId, prevStatus, K2639217_OrderStatus.CANCELLED, actorLabel, historyNote);
+
+        return orderRepository.findById(connection, orderId);
+    }
+
+    private String computeReviewFingerprint(List<K2639217_CartItem> items,
+                                          K2639217_BillingResult billing,
+                                          LocalDate deliveryDate,
+                                          K2639217_DeliveryTimeSlot slot,
+                                          String deliveryAddress,
+                                          String deliveryContact,
+                                          String instructions) {
+        StringBuilder sb = new StringBuilder();
+        List<K2639217_CartItem> sortedItems = new ArrayList<>(items);
+        sortedItems.sort(Comparator.comparingLong(i -> i.getProduct().getProductId()));
+        for (K2639217_CartItem ci : sortedItems) {
+            K2639217_Product p = ci.getProduct();
+            sb.append("[I:")
+                    .append(p.getProductId()).append('|')
+                    .append(p.getProductCode()).append('|')
+                    .append(p.getCategory() != null ? p.getCategory().getId() : 0L).append('|')
+                    .append(p.getUnitPrice().setScale(2, RoundingMode.HALF_UP).toPlainString()).append('|')
+                    .append(ci.getQuantity()).append('|')
+                    .append(ci.getItemSubtotal().toPlainString()).append(']');
+        }
+        List<K2639217_CategoryBillingSummary> sortedCats = new ArrayList<>(billing.getCategorySummaries());
+        sortedCats.sort(Comparator.comparingLong(K2639217_CategoryBillingSummary::getCategoryId));
+        for (K2639217_CategoryBillingSummary cs : sortedCats) {
+            sb.append("[C:")
+                    .append(cs.getCategoryId()).append('|')
+                    .append(cs.getProductSubtotal().toPlainString()).append('|')
+                    .append(cs.getMinimumOrderRequirement().toPlainString()).append('|')
+                    .append(cs.getDiscountRate().toPlainString()).append('|')
+                    .append(cs.getDiscountAmount().toPlainString()).append('|')
+                    .append(cs.getDeliveryFee().toPlainString()).append('|')
+                    .append(cs.getTaxRate().toPlainString()).append('|')
+                    .append(cs.getTaxAmount().toPlainString()).append('|')
+                    .append(cs.getCategoryPayableAmount().toPlainString()).append(']');
+        }
+        sb.append("[B:")
+                .append(billing.getTotalProductSubtotal().toPlainString()).append('|')
+                .append(billing.isDiscountEligible()).append('|')
+                .append(billing.getTotalDiscount().toPlainString()).append('|')
+                .append(billing.getTotalDeliveryFee().toPlainString()).append('|')
+                .append(billing.getTotalTax().toPlainString()).append('|')
+                .append(billing.getFinalPayableAmount().toPlainString()).append(']');
+        sb.append("[D:")
+                .append(deliveryDate).append('|')
+                .append(slot != null ? slot.getId() : 0L).append('|')
+                .append(slot != null ? slot.getSlotName() : "").append('|')
+                .append(deliveryAddress).append('|')
+                .append(deliveryContact).append('|')
+                .append(instructions != null ? instructions : "").append(']');
+        return sb.toString();
     }
 }
