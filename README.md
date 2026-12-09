@@ -110,7 +110,7 @@ mvn compile exec:java "-Dexec.mainClass=com.freshmart.cli.K2639217_AdminSetup"
 - **One-Time Guard:** Setup rejects execution if any `ADMIN` row already exists in `freshmart_db.users`.
 - **Password Requirements:** 8–72 UTF-8 bytes including uppercase, lowercase, digit, and special character (stored as BCrypt hash).
 - **Masked Input:** `K2639217_AdminSetup` requires masked `System.console()` password input; run it from an interactive system terminal (for example PowerShell or Command Prompt) rather than a piped/non-interactive runner.
-- **Limitation:** Live first-administrator creation on an empty fresh database has not been independently executed on a separate database instance; existing-admin refusal is verified against `freshmart_db` and creation is verified with isolated tests.
+- **Limitation:** Live first-administrator creation (interactive masked input and concurrent `GET_LOCK` serialization) has been verified against an isolated fresh installation database (`freshmart_installation_test`), and existing-admin refusal is verified against `freshmart_db`.
 
 Customer accounts can be created directly through `[2] Customer Registration` in the CLI main menu.
 
@@ -118,7 +118,7 @@ Customer accounts can be created directly through `[2] Customer Registration` in
 
 ## 9. Build, Test & Execution Commands
 
-- **Build and run the full automated test + JaCoCo verification suite:**
+- **Build and run the full automated test + JaCoCo verification suite (`138` JUnit 5 tests across `26` test classes):**
   ```powershell
   mvn clean verify
   ```
@@ -128,6 +128,10 @@ Customer accounts can be created directly through `[2] Customer Registration` in
   mvn clean compile exec:java
   ```
   *(Note: Standalone `java -jar` execution is not configured because runtime dependencies are resolved via Maven `exec:java`.)*
+- **Sign-in procedures:**
+  - **Administrator:** Select `[1] Sign In` and enter your administrator **username** and password.
+  - **Customer:** Select `[1] Sign In` and enter your registered **email address** and password (or `[2] Customer Registration` to create an account).
+  - **Guest:** Select `[3] Continue as Guest` to browse/search products and use a temporary in-memory cart.
 - **Exit cleanly:** Choose `[0] Exit Application` from the main menu (or `[0] Logout` / `[0] Exit Guest Mode` first when signed in).
 
 ---
@@ -143,8 +147,8 @@ FreshMart-Grocery-Delivery-System/
 │   ├── 02_seed_categories.sql        # Fixed Table 1 categories
 │   └── 03_seed_delivery_slots.sql    # 4 delivery time slots
 ├── src/
-│   ├── main/java/com/freshmart/      # 64 production classes (cli, database, model, repository, service, session)
-│   └── test/java/com/freshmart/      # 23 JUnit 5 test classes
+│   ├── main/java/com/freshmart/      # 65 production Java files (cli, database, model, repository, service, session)
+│   └── test/java/com/freshmart/      # 26 JUnit 5 test classes (138 automated tests)
 ├── .gitignore
 ├── pom.xml
 └── README.md
@@ -154,6 +158,6 @@ FreshMart-Grocery-Delivery-System/
 
 ## 11. Known Limitations
 
-- Initial administrator creation on an empty database requires inserting a BCrypt-hashed `ADMIN` row into `users`.
-- Clean installation from an empty database has not been independently re-executed on a separate machine/database instance in this environment.
+- Initial administrator creation on an empty database is performed using the standalone `K2639217_AdminSetup` utility (with `System.console()` masked input) rather than from the public CLI menu.
+- Clean installation from `database/01_schema.sql` .. `03_seed_delivery_slots.sql` and full end-to-end smoke/boundary/concurrency workflows were verified on an isolated test database (`freshmart_installation_test`) on the same MariaDB `10.4.32` instance.
 - Live committed `Out for Delivery -> Delivered` and COD payment collection for future-dated orders are enforced by the delivery-date rule (`delivery_date <= current_date` in `Asia/Colombo`) and were verified via automated tests rather than live future-dated commits.
