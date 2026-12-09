@@ -21,8 +21,9 @@ import java.sql.Statement;
  * - Do not use a globally shared static JDBC Connection.
  * - Future repository methods must use PreparedStatement.
  * - Transaction-based services must be able to pass the same Connection
- *   to multiple repository operations.
- * - Repositories must not commit or close a caller-owned transaction connection.
+ * to multiple repository operations.
+ * - Repositories must not commit or close a caller-owned transaction
+ * connection.
  */
 public class K2639217_DatabaseConnection {
 
@@ -68,7 +69,7 @@ public class K2639217_DatabaseConnection {
                 Class.forName(MARIADB_DRIVER);
             } catch (ClassNotFoundException e) {
                 throw new SQLException(
-                    "MariaDB JDBC driver not found on classpath: " + MARIADB_DRIVER, e);
+                        "MariaDB JDBC driver not found on classpath: " + MARIADB_DRIVER, e);
             }
 
             // Establish the connection
