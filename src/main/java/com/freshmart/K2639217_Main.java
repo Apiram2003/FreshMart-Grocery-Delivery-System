@@ -329,7 +329,7 @@ public class K2639217_Main {
                         showCustomerHome();
                     }
                 } catch (Exception ex) {
-                    loginErrorLabel.setText("Login failed: " + ex.getMessage());
+                    loginErrorLabel.setText("Login failed: " + unwrapMessage(ex));
                 }
             }
         }.execute();
@@ -495,9 +495,15 @@ public class K2639217_Main {
         K2639217_AdminDashboardPanel adminDashboard = new K2639217_AdminDashboardPanel(
                 dashboardService,
                 sessionManager,
-                () -> adminCards.show(adminBody, "products"),
+                () -> {
+                    adminCards.show(adminBody, "products");
+                    productPanel.loadProducts();
+                },
                 () -> adminCards.show(adminBody, "categories"),
-                () -> adminCards.show(adminBody, "inventory"),
+                () -> {
+                    adminCards.show(adminBody, "inventory");
+                    inventoryPanel.loadInventory();
+                },
                 () -> {
                     adminCards.show(adminBody, "orders");
                     adminOrdersPanel.reloadOrders();
@@ -525,13 +531,19 @@ public class K2639217_Main {
         });
 
         JButton productsBtn = navButton("Products");
-        productsBtn.addActionListener(e -> adminCards.show(adminBody, "products"));
+        productsBtn.addActionListener(e -> {
+            adminCards.show(adminBody, "products");
+            productPanel.loadProducts();
+        });
 
         JButton categoriesBtn = navButton("Categories");
         categoriesBtn.addActionListener(e -> adminCards.show(adminBody, "categories"));
 
         JButton inventoryBtn = navButton("Inventory");
-        inventoryBtn.addActionListener(e -> adminCards.show(adminBody, "inventory"));
+        inventoryBtn.addActionListener(e -> {
+            adminCards.show(adminBody, "inventory");
+            inventoryPanel.loadInventory();
+        });
 
         JButton ordersBtn = navButton("Orders");
         ordersBtn.addActionListener(e -> {

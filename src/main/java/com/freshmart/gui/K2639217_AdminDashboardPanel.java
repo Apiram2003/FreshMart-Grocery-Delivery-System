@@ -179,7 +179,9 @@ public class K2639217_AdminDashboardPanel extends JPanel {
         tablesGrid.setPreferredSize(new Dimension(1200, 360));
         body.add(tablesGrid);
 
-        add(new JScrollPane(body), BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(body);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        add(scroll, BorderLayout.CENTER);
     }
 
     public void refreshDashboard() {

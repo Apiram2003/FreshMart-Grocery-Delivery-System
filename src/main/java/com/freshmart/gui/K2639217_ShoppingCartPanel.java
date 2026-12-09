@@ -101,8 +101,11 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         topPanel.setBackground(BG_LIGHT);
         topPanel.setBorder(new EmptyBorder(8, 10, 8, 10));
 
-        JPanel actionsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        actionsRow.setBackground(BG_LIGHT);
+        JPanel actionsContainer = new JPanel(new BorderLayout(8, 2));
+        actionsContainer.setBackground(BG_LIGHT);
+
+        JPanel leftActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        leftActions.setBackground(BG_LIGHT);
 
         JButton incBtn = secondaryButton("+1 Qty");
         incBtn.addActionListener(e -> adjustSelectedQuantity(1));
@@ -122,7 +125,17 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         JButton refreshBtn = secondaryButton("Refresh");
         refreshBtn.addActionListener(e -> refreshCart());
 
-        JButton continueBtn = primaryButton("Continue Shopping");
+        leftActions.add(incBtn);
+        leftActions.add(decBtn);
+        leftActions.add(editQtyBtn);
+        leftActions.add(removeBtn);
+        leftActions.add(clearBtn);
+        leftActions.add(refreshBtn);
+
+        JPanel rightActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 2));
+        rightActions.setBackground(BG_LIGHT);
+
+        JButton continueBtn = secondaryButton("Continue Shopping");
         continueBtn.addActionListener(e -> {
             if (onContinueShopping != null) {
                 onContinueShopping.run();
@@ -142,21 +155,18 @@ public class K2639217_ShoppingCartPanel extends JPanel {
             }
         });
 
-        actionsRow.add(incBtn);
-        actionsRow.add(decBtn);
-        actionsRow.add(editQtyBtn);
-        actionsRow.add(removeBtn);
-        actionsRow.add(clearBtn);
-        actionsRow.add(refreshBtn);
-        actionsRow.add(continueBtn);
-        actionsRow.add(acknowledgePricesBtn);
-        actionsRow.add(proceedToCheckoutBtn);
+        rightActions.add(continueBtn);
+        rightActions.add(acknowledgePricesBtn);
+        rightActions.add(proceedToCheckoutBtn);
+
+        actionsContainer.add(leftActions, BorderLayout.WEST);
+        actionsContainer.add(rightActions, BorderLayout.EAST);
 
         bannerLabel = new JLabel("Loading shopping cart...");
         bannerLabel.setFont(BOLD_FONT);
         bannerLabel.setForeground(TEXT_SECONDARY);
 
-        topPanel.add(actionsRow, BorderLayout.NORTH);
+        topPanel.add(actionsContainer, BorderLayout.NORTH);
         topPanel.add(bannerLabel, BorderLayout.SOUTH);
         add(topPanel, BorderLayout.NORTH);
 

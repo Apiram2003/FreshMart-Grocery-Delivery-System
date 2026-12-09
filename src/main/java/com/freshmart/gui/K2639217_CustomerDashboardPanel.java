@@ -233,7 +233,9 @@ public class K2639217_CustomerDashboardPanel extends JPanel {
         recentPanel.setPreferredSize(new Dimension(1200, 210));
         body.add(recentPanel);
 
-        add(new JScrollPane(body), BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(body);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        add(scroll, BorderLayout.CENTER);
     }
 
     public void refreshDashboard() {
