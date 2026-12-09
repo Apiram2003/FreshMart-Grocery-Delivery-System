@@ -12,6 +12,8 @@ import com.freshmart.session.K2639217_SessionManager;
 import org.mindrot.jbcrypt.BCrypt;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
@@ -25,6 +27,7 @@ public class K2639217_AuthService {
 
     private static final int BCRYPT_WORK_FACTOR = 12;
     private static final int MAX_BCRYPT_BYTES = 72;
+    private static final int ADMIN_LOCK_TIMEOUT_SECONDS = 5;
 
     private final K2639217_UserRepository userRepository;
     private final K2639217_CustomerRepository customerRepository;
@@ -325,6 +328,198 @@ public class K2639217_AuthService {
         String newHash = BCrypt.hashpw(newPassword, BCrypt.gensalt(BCRYPT_WORK_FACTOR));
         customerRepository.updatePasswordHash(connection, userId, newHash);
         return true;
+    }
+
+    /** Returns true if at least one administrator account exists in the configured database. */
+    public boolean hasAdministrator() throws SQLException {
+        try (Connection connection = openConnection()) {
+            return userRepository.hasAdministrator(connection);
+        }
+    }
+
+    /**
+     * Initializes the first administrator account in a service-owned transaction protected by
+     * a database-scoped MariaDB GET_LOCK named lock.
+     */
+    public K2639217_Administrator initializeFirstAdministrator(String username, String email,
+                                                               String password, String confirmPassword)
+            throws SQLException {
+        validateAdminInputs(username, email, password, confirmPassword);
+        try (Connection connection = openConnection()) {
+            String lockName = buildAdminSetupLockName(connection);
+            if (!userRepository.acquireAdminSetupLock(connection, lockName, ADMIN_LOCK_TIMEOUT_SECONDS)) {
+                throw new IllegalStateException(
+                        "Could not acquire administrator setup lock. Please try again.");
+            }
+            boolean originalAutoCommit = connection.getAutoCommit();
+            try {
+                connection.setAutoCommit(false);
+                K2639217_Administrator created = insertFirstAdminChecked(
+                        connection, username, email, password);
+                connection.commit();
+                return created;
+            } catch (SQLException | RuntimeException ex) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackEx) {
+                    ex.addSuppressed(rollbackEx);
+                }
+                throw ex;
+            } finally {
+                try {
+                    connection.setAutoCommit(originalAutoCommit);
+                } catch (SQLException ignored) {
+                    // Best-effort restore before releasing lock and closing connection
+                }
+                try {
+                    userRepository.releaseAdminSetupLock(connection, lockName);
+                } catch (SQLException ignored) {
+                    // Connection close also releases session-scoped GET_LOCK
+                }
+            }
+        }
+    }
+
+    /**
+     * Initializes the first administrator account using a supplied connection that is not already
+     * inside a caller-owned transaction (autoCommit must be {@code true}). The service begins a
+     * transaction, acquires the database-scoped MariaDB GET_LOCK, commits or rolls back, and only
+     * releases the lock after transaction completion so uncommitted rows are never exposed.
+     */
+    public K2639217_Administrator initializeFirstAdministrator(Connection connection,
+                                                               String username, String email,
+                                                               String password, String confirmPassword)
+            throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        if (!connection.getAutoCommit()) {
+            throw new IllegalStateException(
+                    "Caller-owned uncommitted transactions are not supported for administrator initialization.");
+        }
+        validateAdminInputs(username, email, password, confirmPassword);
+        String lockName = buildAdminSetupLockName(connection);
+        if (!userRepository.acquireAdminSetupLock(connection, lockName, ADMIN_LOCK_TIMEOUT_SECONDS)) {
+            throw new IllegalStateException(
+                    "Could not acquire administrator setup lock. Please try again.");
+        }
+        try {
+            connection.setAutoCommit(false);
+            K2639217_Administrator created = insertFirstAdminChecked(
+                    connection, username, email, password);
+            connection.commit();
+            return created;
+        } catch (SQLException | RuntimeException ex) {
+            try {
+                connection.rollback();
+            } catch (SQLException rollbackEx) {
+                ex.addSuppressed(rollbackEx);
+            }
+            throw ex;
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // Best-effort restore before releasing lock
+            }
+            userRepository.releaseAdminSetupLock(connection, lockName);
+        }
+    }
+
+    private K2639217_Administrator insertFirstAdminChecked(Connection connection, String username,
+                                                             String email, String password)
+            throws SQLException {
+        if (userRepository.hasAdministrator(connection)) {
+            throw new IllegalStateException(
+                    "An administrator account already exists. Initialization rejected.");
+        }
+        String normalizedUsername = username.trim();
+        String normalizedEmail = email.trim().toLowerCase();
+
+        if (userRepository.isUsernameExists(connection, normalizedUsername)) {
+            throw new IllegalArgumentException("Username is already registered.");
+        }
+        if (userRepository.isEmailExists(connection, normalizedEmail)) {
+            throw new IllegalArgumentException("Email address is already registered.");
+        }
+
+        String hash = BCrypt.hashpw(password, BCrypt.gensalt(BCRYPT_WORK_FACTOR));
+        K2639217_Administrator admin = new K2639217_Administrator();
+        admin.setUsername(normalizedUsername);
+        admin.setEmail(normalizedEmail);
+        admin.setPasswordHash(hash);
+        admin.setRole(K2639217_Role.ADMIN);
+
+        userRepository.insertAdministrator(connection, admin);
+        return admin;
+    }
+
+    private void validateAdminInputs(String username, String email,
+                                     String password, String confirmPassword) {
+        if (!isValidAdminUsername(username)) {
+            throw new IllegalArgumentException(
+                    "Invalid username. Use 3-50 characters starting with a letter/digit (letters, digits, ., _, -).");
+        }
+        if (!isValidEmail(email)) {
+            throw new IllegalArgumentException("Please enter a valid email address.");
+        }
+        if (!isValidPassword(password)) {
+            throw new IllegalArgumentException(
+                    "Password must be 8-72 UTF-8 bytes and include uppercase, lowercase, digit, and special character.");
+        }
+        if (confirmPassword == null || !password.equals(confirmPassword)) {
+            throw new IllegalArgumentException("Password confirmation does not match.");
+        }
+    }
+
+    static String buildAdminSetupLockName(Connection connection) {
+        String catalog = "";
+        String url = "";
+        try {
+            String rawCatalog = connection.getCatalog();
+            if (rawCatalog != null) {
+                catalog = rawCatalog.trim();
+            }
+        } catch (SQLException ignored) {
+            // Fall back to empty catalog if lookup fails
+        }
+        try {
+            if (connection.getMetaData() != null && connection.getMetaData().getURL() != null) {
+                url = connection.getMetaData().getURL().trim();
+            }
+        } catch (SQLException ignored) {
+            // Fall back to empty URL if metadata lookup fails
+        }
+        String scope = catalog.isEmpty()
+                ? "default"
+                : catalog.toLowerCase().replaceAll("[^a-z0-9_]", "_");
+        String suffix = shortSha256Hex(url + "|" + catalog);
+        String prefix = "freshmart_admin_init_";
+        int maxScopeLen = 64 - prefix.length() - 1 - suffix.length();
+        if (scope.length() > maxScopeLen) {
+            scope = scope.substring(0, maxScopeLen);
+        }
+        return prefix + scope + "_" + suffix;
+    }
+
+    private static String shortSha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(8);
+            for (int i = 0; i < 4; i++) {
+                sb.append(String.format("%02x", digest[i]));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            return Integer.toHexString(value.hashCode());
+        }
+    }
+
+    public static boolean isValidAdminUsername(String username) {
+        if (username == null) {
+            return false;
+        }
+        String trimmed = username.trim();
+        return trimmed.matches("^[a-zA-Z0-9][a-zA-Z0-9._-]{2,49}$");
     }
 
     public boolean isEmailExistsExcluding(Connection connection, String email, String currentEmail) throws SQLException {

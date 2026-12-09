@@ -41,6 +41,15 @@ public class K2639217_UserRepository {
     private static final String CHECK_NIC_EXISTS =
             "SELECT COUNT(*) FROM customers WHERE UPPER(nic) = UPPER(?)";
 
+    private static final String CHECK_ADMIN_EXISTS =
+            "SELECT 1 FROM users WHERE role = 'ADMIN' LIMIT 1";
+
+    private static final String ACQUIRE_ADMIN_LOCK =
+            "SELECT GET_LOCK(?, ?)";
+
+    private static final String RELEASE_ADMIN_LOCK =
+            "SELECT RELEASE_LOCK(?)";
+
     private static final String UPDATE_USER_EMAIL =
             "UPDATE users SET email = ? WHERE id = ?";
 
@@ -188,6 +197,70 @@ public class K2639217_UserRepository {
             }
         }
         throw new SQLException("Failed to retrieve generated user ID.");
+    }
+
+    /** Returns true if at least one ADMIN user exists in {@code users}. */
+    public boolean hasAdministrator(Connection connection) throws SQLException {
+        requireConnection(connection);
+        try (PreparedStatement stmt = connection.prepareStatement(CHECK_ADMIN_EXISTS);
+             ResultSet rs = stmt.executeQuery()) {
+            return rs.next();
+        }
+    }
+
+    /** Acquires a MariaDB session-scoped named lock for first-administrator initialization. */
+    public boolean acquireAdminSetupLock(Connection connection, String lockName, int timeoutSeconds)
+            throws SQLException {
+        requireConnection(connection);
+        if (lockName == null || lockName.isBlank()) {
+            throw new IllegalArgumentException("Lock name must not be blank.");
+        }
+        try (PreparedStatement stmt = connection.prepareStatement(ACQUIRE_ADMIN_LOCK)) {
+            stmt.setString(1, lockName);
+            stmt.setInt(2, Math.max(0, timeoutSeconds));
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (!rs.next()) {
+                    return false;
+                }
+                int result = rs.getInt(1);
+                return !rs.wasNull() && result == 1;
+            }
+        }
+    }
+
+    /** Releases a MariaDB session-scoped named lock acquired on the same connection. */
+    public void releaseAdminSetupLock(Connection connection, String lockName) throws SQLException {
+        requireConnection(connection);
+        if (lockName == null || lockName.isBlank()) {
+            return;
+        }
+        try (PreparedStatement stmt = connection.prepareStatement(RELEASE_ADMIN_LOCK)) {
+            stmt.setString(1, lockName);
+            stmt.executeQuery();
+        }
+    }
+
+    /** Inserts an administrator account into {@code users} with explicit ADMIN role. */
+    public long insertAdministrator(Connection connection, K2639217_Administrator admin) throws SQLException {
+        requireConnection(connection);
+        Objects.requireNonNull(admin, "Administrator must not be null.");
+        try (PreparedStatement userStmt = connection.prepareStatement(INSERT_USER, Statement.RETURN_GENERATED_KEYS)) {
+            userStmt.setString(1, admin.getUsername());
+            userStmt.setString(2, admin.getEmail());
+            userStmt.setString(3, admin.getPasswordHash());
+            userStmt.setString(4, K2639217_Role.ADMIN.getDbValue());
+            userStmt.executeUpdate();
+
+            try (ResultSet rs = userStmt.getGeneratedKeys()) {
+                if (rs.next()) {
+                    long userId = rs.getLong(1);
+                    admin.setId(userId);
+                    admin.setRole(K2639217_Role.ADMIN);
+                    return userId;
+                }
+            }
+        }
+        throw new SQLException("Failed to retrieve generated administrator user ID.");
     }
 
     /** Inserts both {@code users} and {@code customers} rows within the caller's transaction. */

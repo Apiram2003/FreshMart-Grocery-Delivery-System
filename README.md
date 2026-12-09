@@ -100,12 +100,17 @@ db.password=REPLACE_WITH_LOCAL_PASSWORD
 
 ## 8. Administrator Initialization
 
-The application does not include an automatic first-run administrator setup wizard or default administrator SQL seed. On a fresh database, insert an initial `ADMIN` account into `freshmart_db.users` using a **BCrypt** password hash (generated with `org.mindrot.jbcrypt.BCrypt`, e.g., `$2a$12$...`):
+On a fresh database with no existing administrator account, run the standalone one-time setup utility:
 
-```sql
-INSERT INTO freshmart_db.users (username, email, password_hash, role)
-VALUES ('<admin_username>', '<admin_email>', '<bcrypt_hash>', 'ADMIN');
+```powershell
+mvn compile exec:java "-Dexec.mainClass=com.freshmart.cli.K2639217_AdminSetup"
 ```
+
+- **Prerequisites:** `freshmart_db` created, SQL scripts executed (`01_schema.sql` .. `03_seed_delivery_slots.sql`), and `config/database.properties` configured.
+- **One-Time Guard:** Setup rejects execution if any `ADMIN` row already exists in `freshmart_db.users`.
+- **Password Requirements:** 8–72 UTF-8 bytes including uppercase, lowercase, digit, and special character (stored as BCrypt hash).
+- **Masked Input:** `K2639217_AdminSetup` requires masked `System.console()` password input; run it from an interactive system terminal (for example PowerShell or Command Prompt) rather than a piped/non-interactive runner.
+- **Limitation:** Live first-administrator creation on an empty fresh database has not been independently executed on a separate database instance; existing-admin refusal is verified against `freshmart_db` and creation is verified with isolated tests.
 
 Customer accounts can be created directly through `[2] Customer Registration` in the CLI main menu.
 
