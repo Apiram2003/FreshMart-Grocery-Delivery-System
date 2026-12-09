@@ -86,8 +86,18 @@ class K2639217_BillingServiceTest {
     }
 
     @Test
-    @DisplayName("Test 04 - Discount threshold boundary exactly 10000.00 is not eligible")
+    @DisplayName("Test 04 - Discount threshold boundary 9999.99 and 10000.00 are not eligible")
     void test04DiscountThresholdBoundary() {
+        K2639217_CartItem vegBelow = makeItem(1L, "VEG-0001", "Potatoes",
+                K2639217_Category.VEGETABLES, "9999.99", 1, 50);
+        K2639217_BillingResult resBelow = billingService.calculate(List.of(vegBelow));
+        assertTrue(resBelow.isCheckoutEligible());
+        assertFalse(resBelow.isDiscountEligible());
+        assertEquals(new BigDecimal("0.00"), resBelow.getTotalDiscount());
+        assertEquals(new BigDecimal("300.00"), resBelow.getTotalDeliveryFee());
+        assertEquals(new BigDecimal("500.00"), resBelow.getTotalTax());
+        assertEquals(new BigDecimal("10799.99"), resBelow.getFinalPayableAmount());
+
         K2639217_CartItem veg = makeItem(1L, "VEG-0001", "Potatoes",
                 K2639217_Category.VEGETABLES, "10000.00", 1, 50);
 
