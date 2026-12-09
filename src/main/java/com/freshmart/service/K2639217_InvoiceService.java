@@ -2,6 +2,7 @@ package com.freshmart.service;
 
 import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.model.K2639217_DeliveryTimeSlot;
 import com.freshmart.model.K2639217_Invoice;
 import com.freshmart.model.K2639217_OrderCategorySummary;
 import com.freshmart.model.K2639217_OrderItem;
@@ -19,11 +20,15 @@ import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -155,7 +160,7 @@ public class K2639217_InvoiceService {
 
         cs.setNonStrokingColor(Color.WHITE);
         drawText(cs, bold, 16, margin + 12, y - 22, "FreshMart Grocery Delivery System");
-        drawText(cs, regular, 10, margin + 12, y - 38, "Official Tax & Delivery Invoice (Cash on Delivery)");
+        drawText(cs, regular, 10, margin + 12, y - 38, "Grocery Delivery Invoice (Cash on Delivery)");
         drawText(cs, bold, 11, pageWidth - margin - 175, y - 28,
                 "Invoice: " + safe(invoice.getInvoiceNumber()));
 
@@ -181,10 +186,13 @@ public class K2639217_InvoiceService {
         drawText(cs, regular, 10, margin, y,
                 "Delivery Date: " + (invoice.getDeliveryDate() != null
                         ? invoice.getDeliveryDate().format(DATE_FORMAT) : "N/A")
-                + " | Slot: " + safe(invoice.getDeliverySlotName()));
+                + " | Slot: " + safe(K2639217_DeliveryTimeSlot.formatSlotLabel(invoice.getDeliverySlotName())));
+        y -= 15;
+
+        drawText(cs, bold, 10, margin, y,
+                "Order Status: " + invoice.getOrderStatus().getDisplayName());
         drawText(cs, bold, 10, margin + 260, y,
-                "Order: " + invoice.getOrderStatus().getDisplayName()
-                + " | Payment: " + invoice.getPaymentMethod() + " (" + invoice.getPaymentStatus().getDisplayName() + ")");
+                "Payment: " + invoice.getPaymentMethod() + " (" + invoice.getPaymentStatus().getDisplayName() + ")");
         y -= 15;
 
         List<String> addressLines = wrapText("Delivery Address: " + safe(invoice.getDeliveryAddress()),
@@ -219,9 +227,9 @@ public class K2639217_InvoiceService {
                 nameY -= 11;
             }
             drawText(cs, regular, 9, margin + 255, y - 11, safe(item.getCategoryName()));
-            drawText(cs, regular, 9, margin + 350, y - 11, item.getUnitPrice().toPlainString());
-            drawText(cs, regular, 9, margin + 415, y - 11, String.valueOf(item.getQuantity()));
-            drawText(cs, regular, 9, margin + 455, y - 11, item.getSubtotal().toPlainString());
+            drawRightAlignedText(cs, regular, 9, margin + 395, y - 11, formatMoney(item.getUnitPrice()));
+            drawRightAlignedText(cs, regular, 9, margin + 435, y - 11, String.valueOf(item.getQuantity()));
+            drawRightAlignedText(cs, regular, 9, margin + contentWidth - 6, y - 11, formatMoney(item.getSubtotal()));
             y -= rowHeight;
         }
 
@@ -249,12 +257,12 @@ public class K2639217_InvoiceService {
                 }
                 String line = String.format("%s | Subtotal: %s | Disc: %s | Delivery: %s | Tax (%s%%): %s | Payable: %s",
                         safe(cat.getCategoryName()),
-                        cat.getSubtotal().toPlainString(),
-                        cat.getDiscount().toPlainString(),
-                        cat.getDeliveryFee().toPlainString(),
+                        formatMoney(cat.getSubtotal()),
+                        formatMoney(cat.getDiscount()),
+                        formatMoney(cat.getDeliveryFee()),
                         cat.getTaxRate().toPlainString(),
-                        cat.getTaxAmount().toPlainString(),
-                        cat.getPayableAmount().toPlainString());
+                        formatMoney(cat.getTaxAmount()),
+                        formatMoney(cat.getPayableAmount()));
                 drawText(cs, regular, 8.5f, margin + 6, y, line);
                 y -= 13;
             }
@@ -276,29 +284,29 @@ public class K2639217_InvoiceService {
 
         cs.setNonStrokingColor(Color.BLACK);
         float tx = margin + 242;
-        float vx = margin + 430;
+        float vxRight = margin + contentWidth - 10;
         drawText(cs, regular, 9.5f, tx, y - 16, "Product Subtotal:");
-        drawText(cs, regular, 9.5f, vx, y - 16, "LKR " + invoice.getTotalProductValue().toPlainString());
+        drawRightAlignedText(cs, regular, 9.5f, vxRight, y - 16, "LKR " + formatMoney(invoice.getTotalProductValue()));
 
         drawText(cs, regular, 9.5f, tx, y - 31, "Discount Applied:");
-        drawText(cs, regular, 9.5f, vx, y - 31, "-LKR " + invoice.getTotalDiscount().toPlainString());
+        drawRightAlignedText(cs, regular, 9.5f, vxRight, y - 31, "-LKR " + formatMoney(invoice.getTotalDiscount()));
 
         drawText(cs, regular, 9.5f, tx, y - 46, "Discounted Subtotal:");
-        drawText(cs, regular, 9.5f, vx, y - 46, "LKR " + invoice.getDiscountedProductSubtotal().toPlainString());
+        drawRightAlignedText(cs, regular, 9.5f, vxRight, y - 46, "LKR " + formatMoney(invoice.getDiscountedProductSubtotal()));
 
         drawText(cs, regular, 9.5f, tx, y - 61, "Delivery Fees:");
-        drawText(cs, regular, 9.5f, vx, y - 61, "LKR " + invoice.getTotalDeliveryFee().toPlainString());
+        drawRightAlignedText(cs, regular, 9.5f, vxRight, y - 61, "LKR " + formatMoney(invoice.getTotalDeliveryFee()));
 
         drawText(cs, regular, 9.5f, tx, y - 76, "Total Tax:");
-        drawText(cs, regular, 9.5f, vx, y - 76, "LKR " + invoice.getTotalTax().toPlainString());
+        drawRightAlignedText(cs, regular, 9.5f, vxRight, y - 76, "LKR " + formatMoney(invoice.getTotalTax()));
 
         cs.setNonStrokingColor(FRESHMART_GREEN);
         drawText(cs, bold, 10.5f, tx, y - 91, "Original Invoice Total:");
-        drawText(cs, bold, 10.5f, vx, y - 91, "LKR " + invoice.getFinalAmount().toPlainString());
+        drawRightAlignedText(cs, bold, 10.5f, vxRight, y - 91, "LKR " + formatMoney(invoice.getFinalAmount()));
 
         cs.setNonStrokingColor(Color.BLACK);
         drawText(cs, bold, 9.5f, tx, y - 106, "Outstanding Balance:");
-        drawText(cs, bold, 9.5f, vx, y - 106, "LKR " + invoice.getOutstandingAmount().toPlainString());
+        drawRightAlignedText(cs, bold, 9.5f, vxRight, y - 106, "LKR " + formatMoney(invoice.getOutstandingAmount()));
 
         cs.close();
 
@@ -325,10 +333,23 @@ public class K2639217_InvoiceService {
         drawText(cs, bold, 9, margin + 4, y - 13, "Code");
         drawText(cs, bold, 9, margin + 72, y - 13, "Product Name");
         drawText(cs, bold, 9, margin + 255, y - 13, "Category");
-        drawText(cs, bold, 9, margin + 350, y - 13, "Price");
-        drawText(cs, bold, 9, margin + 415, y - 13, "Qty");
-        drawText(cs, bold, 9, margin + 455, y - 13, "Subtotal");
+        drawRightAlignedText(cs, bold, 9, margin + 395, y - 13, "Price");
+        drawRightAlignedText(cs, bold, 9, margin + 435, y - 13, "Qty");
+        drawRightAlignedText(cs, bold, 9, margin + contentWidth - 6, y - 13, "Subtotal");
         return y - 20;
+    }
+
+    private void drawRightAlignedText(PDPageContentStream cs, PDFont font, float size,
+                                      float rightX, float y, String text) throws IOException {
+        String clean = sanitizeWinAnsi(text);
+        float textWidth = font.getStringWidth(clean) / 1000f * size;
+        drawText(cs, font, size, rightX - textWidth, y, clean);
+    }
+
+    static String formatMoney(BigDecimal amount) {
+        BigDecimal safe = amount == null ? BigDecimal.ZERO : amount;
+        DecimalFormat df = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.US));
+        return df.format(safe);
     }
 
     private void drawText(PDPageContentStream cs, PDFont font, float size,
@@ -366,6 +387,7 @@ public class K2639217_InvoiceService {
             return "";
         }
         String normalized = input
+                .replace("\u00D4\u00C7\u00F4", "-")
                 .replace('\u2013', '-')
                 .replace('\u2014', '-')
                 .replace('\u2018', '\'')

@@ -3,6 +3,7 @@ package com.freshmart.cli;
 import com.freshmart.model.K2639217_AdminDashboardData;
 import com.freshmart.model.K2639217_Category;
 import com.freshmart.model.K2639217_CustomerDashboardData;
+import com.freshmart.model.K2639217_DeliveryTimeSlot;
 import com.freshmart.model.K2639217_Order;
 import com.freshmart.model.K2639217_OrderStatus;
 import com.freshmart.model.K2639217_OrderStatusHistory;
@@ -219,7 +220,8 @@ public class K2639217_CliDashboardHandler {
                     o.getOrderCode(),
                     K2639217_CliFormatter.truncate(o.getCustomerName(), 20),
                     formatter.formatDate(o.getDeliveryDate()),
-                    o.getDeliverySlotName() != null ? o.getDeliverySlotName() : "-",
+                    o.getDeliverySlotName() != null
+                            ? K2639217_DeliveryTimeSlot.formatSlotLabel(o.getDeliverySlotName()) : "-",
                     formatter.formatOrderStatus(o.getStatus()),
                     o.isOverdue(today, nowTime) ? "OVERDUE" : "-"
             });
@@ -295,7 +297,7 @@ public class K2639217_CliDashboardHandler {
             out.println("Order Number:  " + next.getOrderCode()
                     + (d.isUpcomingOverdue() ? " [OVERDUE]" : ""));
             out.println("Delivery Date: " + formatter.formatDate(next.getDeliveryDate())
-                    + " | Slot: " + next.getDeliverySlotName());
+                    + " | Slot: " + K2639217_DeliveryTimeSlot.formatSlotLabel(next.getDeliverySlotName()));
             out.println("Order Status:  " + formatter.formatOrderStatus(next.getStatus())
                     + " | Final Payable: " + formatter.formatCurrency(next.getFinalPayable()));
         }

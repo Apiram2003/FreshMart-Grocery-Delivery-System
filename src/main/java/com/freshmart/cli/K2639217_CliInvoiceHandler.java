@@ -1,5 +1,6 @@
 package com.freshmart.cli;
 
+import com.freshmart.model.K2639217_DeliveryTimeSlot;
 import com.freshmart.model.K2639217_Invoice;
 import com.freshmart.model.K2639217_OrderCategorySummary;
 import com.freshmart.model.K2639217_OrderItem;
@@ -121,7 +122,7 @@ public class K2639217_CliInvoiceHandler {
         out.println("Email Address:    " + safe(inv.getCustomerEmail()));
         out.println("Delivery Address: " + safe(inv.getDeliveryAddress()));
         out.println("Delivery Date:    " + formatter.formatDate(inv.getDeliveryDate()));
-        out.println("Delivery Slot:    " + safe(inv.getDeliverySlotName()));
+        out.println("Delivery Slot:    " + safe(K2639217_DeliveryTimeSlot.formatSlotLabel(inv.getDeliverySlotName())));
         out.println("----------------------------------------");
 
         List<String[]> itemRows = new ArrayList<>();

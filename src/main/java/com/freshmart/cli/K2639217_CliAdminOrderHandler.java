@@ -1,5 +1,6 @@
 package com.freshmart.cli;
 
+import com.freshmart.model.K2639217_DeliveryTimeSlot;
 import com.freshmart.model.K2639217_Order;
 import com.freshmart.model.K2639217_OrderStatus;
 import com.freshmart.model.K2639217_PaymentStatus;
@@ -162,7 +163,8 @@ public class K2639217_CliAdminOrderHandler {
                             o.getOrderCode(),
                             K2639217_CliFormatter.truncate(o.getCustomerName(), 22),
                             formatter.formatDate(o.getDeliveryDate()),
-                            o.getDeliverySlotName() != null ? o.getDeliverySlotName() : "-",
+                            o.getDeliverySlotName() != null
+                            ? K2639217_DeliveryTimeSlot.formatSlotLabel(o.getDeliverySlotName()) : "-",
                             formatter.formatOrderStatus(o.getStatus()),
                             formatter.formatPaymentStatus(o.getPaymentStatus()),
                             formatter.formatCurrency(o.getFinalPayable()),
@@ -236,7 +238,7 @@ public class K2639217_CliAdminOrderHandler {
             out.println("Order Number:   " + order.getOrderCode());
             out.println("Current Status: " + formatter.formatOrderStatus(order.getStatus()));
             out.println("Delivery Date:  " + formatter.formatDate(order.getDeliveryDate())
-                    + " | Slot: " + order.getDeliverySlotName());
+                    + " | Slot: " + K2639217_DeliveryTimeSlot.formatSlotLabel(order.getDeliverySlotName()));
 
             List<K2639217_OrderStatus> nextStatuses = orderService.getPermittedProgressionStatuses(order.getStatus());
             if (nextStatuses.isEmpty()) {

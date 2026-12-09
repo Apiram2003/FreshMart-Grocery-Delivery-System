@@ -211,7 +211,7 @@ public class K2639217_CliCheckoutHandler {
         out.println("Available Delivery Time Slots:");
         for (int i = 0; i < slots.size(); i++) {
             K2639217_DeliveryTimeSlot s = slots.get(i);
-            out.println("[" + (i + 1) + "] " + s.getSlotName());
+            out.println("[" + (i + 1) + "] " + s.getFormattedSlotName());
         }
         out.println("[0] Cancel");
         int choice = input.readMenuChoice("Select delivery slot [0-" + slots.size() + "]: ", 0, slots.size());
@@ -227,7 +227,7 @@ public class K2639217_CliCheckoutHandler {
         out.println("Delivery Address: " + review.getDeliveryAddress());
         out.println("Delivery Contact: " + review.getDeliveryContact());
         out.println("Delivery Date:    " + formatter.formatDate(review.getDeliveryDate()));
-        out.println("Delivery Slot:    " + review.getDeliverySlot().getSlotName());
+        out.println("Delivery Slot:    " + review.getDeliverySlot().getFormattedSlotName());
         out.println("Delivery Notes:   " + (review.getInstructions() != null && !review.getInstructions().isBlank()
                 ? review.getInstructions() : "-"));
         out.println("Payment Method:   Cash on Delivery (COD) | Initial Status: Confirmed / Unpaid");
@@ -287,7 +287,7 @@ public class K2639217_CliCheckoutHandler {
         out.println("Invoice Number:   " + (invoice != null ? invoice.getInvoiceNumber() : "-"));
         out.println("Customer Name:    " + order.getCustomerName());
         out.println("Delivery Date:    " + formatter.formatDate(order.getDeliveryDate()));
-        out.println("Delivery Slot:    " + order.getDeliverySlotName());
+        out.println("Delivery Slot:    " + K2639217_DeliveryTimeSlot.formatSlotLabel(order.getDeliverySlotName()));
         out.println("Delivery Address: " + order.getDeliveryAddress());
         out.println("Order Status:     " + formatter.formatOrderStatus(order.getStatus()));
         out.println("Payment Status:   " + formatter.formatPaymentStatus(order.getPaymentStatus()));

@@ -241,10 +241,66 @@ class K2639217_InvoiceServiceTest {
             assertTrue(doc.getNumberOfPages() >= 2, "Expected multi-page PDF for 45 items");
             String text = new PDFTextStripper().getText(doc);
             assertTrue(text.contains("FreshMart Grocery Delivery System"));
+            assertTrue(text.contains("Grocery Delivery Invoice (Cash on Delivery)"));
+            assertTrue(text.contains("Slot: 08:00 - 11:00"));
             assertTrue(text.contains("INV-20261209-000001"));
             assertTrue(text.contains("ORD-20261209-000001"));
             assertTrue(text.contains("Cash on Delivery"));
             assertTrue(text.contains("Page 1 of " + doc.getNumberOfPages()));
+        }
+    }
+
+    @Test
+    @DisplayName("Delivery slot normalization, monetary formatting, heading, and cancelled PDF invoice")
+    void testDeliverySlotNormalizationAndCancelledPdfInvoice() throws IOException {
+        assertEquals("08:00 - 11:00", K2639217_DeliveryTimeSlot.formatSlotLabel("08:00\u00D4\u00C7\u00F411:00"));
+        assertEquals("11:00 - 14:00", K2639217_DeliveryTimeSlot.formatSlotLabel("11:00\u201314:00"));
+        assertEquals("14:00 - 17:00", K2639217_DeliveryTimeSlot.formatSlotLabel("14:00\u201417:00"));
+        assertEquals("17:00 - 20:00", K2639217_DeliveryTimeSlot.formatSlotLabel("17:00-20:00"));
+        assertEquals("17:00 - 20:00", K2639217_DeliveryTimeSlot.formatSlotLabel("17:00  -  20:00"));
+
+        K2639217_DeliveryTimeSlot slot = new K2639217_DeliveryTimeSlot(
+                1L, "08:00\u00D4\u00C7\u00F411:00",
+                java.time.LocalTime.of(8, 0), java.time.LocalTime.of(11, 0), true, null);
+        assertEquals("08:00 - 11:00", slot.getFormattedSlotName());
+
+        assertEquals("12,800.00", K2639217_InvoiceService.formatMoney(new BigDecimal("12800.00")));
+        assertEquals("951.50", K2639217_InvoiceService.formatMoney(new BigDecimal("951.50")));
+        assertEquals("1,550.00", K2639217_InvoiceService.formatMoney(new BigDecimal("1550.00")));
+        assertEquals("874.76", K2639217_InvoiceService.formatMoney(new BigDecimal("874.76")));
+        assertEquals("14,273.26", K2639217_InvoiceService.formatMoney(new BigDecimal("14273.26")));
+
+        sessionManager.loginAsCustomer(customer1);
+        K2639217_Invoice cancelled = new K2639217_Invoice();
+        cancelled.setInvoiceNumber("INV-20261209-000999");
+        cancelled.setOrderCode("ORD-20261209-000999");
+        cancelled.setCustomerId(customer1.getCustomerId());
+        cancelled.setCustomerNic(customer1.getNic());
+        cancelled.setCustomerName(customer1.getFullName());
+        cancelled.setCustomerEmail(customer1.getEmail());
+        cancelled.setCustomerContact(customer1.getContactNumber());
+        cancelled.setDeliveryAddress("88 Kandy Road, Colombo 07");
+        cancelled.setDeliveryDate(LocalDate.of(2026, 12, 10));
+        cancelled.setDeliverySlotName("08:00\u00D4\u00C7\u00F411:00");
+        cancelled.setIssueTimestamp(LocalDateTime.of(2026, 12, 9, 17, 11));
+        cancelled.setOrderStatus(com.freshmart.model.K2639217_OrderStatus.CANCELLED);
+        cancelled.setPaymentStatus(com.freshmart.model.K2639217_PaymentStatus.CANCELLED);
+        cancelled.setTotalProductValue(new BigDecimal("2100.00"));
+        cancelled.setTotalDiscount(new BigDecimal("0.00"));
+        cancelled.setTotalDeliveryFee(new BigDecimal("300.00"));
+        cancelled.setTotalTax(new BigDecimal("105.00"));
+        cancelled.setFinalAmount(new BigDecimal("2505.00"));
+
+        byte[] pdfBytes = invoiceService.createInvoicePdfBytes(cancelled);
+        try (PDDocument doc = Loader.loadPDF(pdfBytes)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Grocery Delivery Invoice (Cash on Delivery)"));
+            assertTrue(text.contains("Slot: 08:00 - 11:00"));
+            assertFalse(text.contains("\u00D4\u00C7\u00F4"));
+            assertTrue(text.contains("Order Status: Cancelled"));
+            assertTrue(text.contains("Payment: Cash on Delivery (Cancelled)"));
+            assertTrue(text.contains("LKR 2,505.00"));
+            assertTrue(text.contains("LKR 0.00"));
         }
     }
 }

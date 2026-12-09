@@ -1,6 +1,7 @@
 package com.freshmart.cli;
 
 import com.freshmart.model.K2639217_CancellationReason;
+import com.freshmart.model.K2639217_DeliveryTimeSlot;
 import com.freshmart.model.K2639217_Invoice;
 import com.freshmart.model.K2639217_Order;
 import com.freshmart.model.K2639217_OrderCancellation;
@@ -152,7 +153,8 @@ public class K2639217_CliCustomerOrderHandler {
                             o.getOrderCode(),
                             formatter.formatDate(o.getOrderDate()),
                             formatter.formatDate(o.getDeliveryDate()),
-                            o.getDeliverySlotName() != null ? o.getDeliverySlotName() : "-",
+                            o.getDeliverySlotName() != null
+                            ? K2639217_DeliveryTimeSlot.formatSlotLabel(o.getDeliverySlotName()) : "-",
                             formatter.formatOrderStatus(o.getStatus()),
                             formatter.formatPaymentStatus(o.getPaymentStatus()),
                             formatter.formatCurrency(o.getFinalPayable())
@@ -269,7 +271,7 @@ public class K2639217_CliCustomerOrderHandler {
         out.println("Delivery Address: " + o.getDeliveryAddress());
         out.println("Delivery Contact: " + o.getCustomerContact());
         out.println("Delivery Date:    " + formatter.formatDate(o.getDeliveryDate())
-                + " | Slot: " + o.getDeliverySlotName());
+                + " | Slot: " + K2639217_DeliveryTimeSlot.formatSlotLabel(o.getDeliverySlotName()));
         out.println("Delivery Notes:   " + (o.getInstructions() != null && !o.getInstructions().isBlank()
                 ? o.getInstructions() : "-"));
         out.println("Order Status:     " + formatter.formatOrderStatus(o.getStatus()));

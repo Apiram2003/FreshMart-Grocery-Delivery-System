@@ -2,12 +2,15 @@ package com.freshmart.model;
 
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Domain model representing a delivery time slot from delivery_time_slots table.
  */
 public class K2639217_DeliveryTimeSlot {
 
+    private static final DateTimeFormatter SLOT_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final String MOJIBAKE_EN_DASH = "\u00D4\u00C7\u00F4";
     private long id;
     private String slotName;
     private LocalTime startTime;
@@ -76,8 +79,30 @@ public class K2639217_DeliveryTimeSlot {
         this.createdAt = createdAt;
     }
 
+    /** Returns canonical 'HH:mm - HH:mm' label from start/end times when available, else normalized slotName. */
+    public String getFormattedSlotName() {
+        if (startTime != null && endTime != null) {
+            return startTime.format(SLOT_TIME_FMT) + " - " + endTime.format(SLOT_TIME_FMT);
+        }
+        return formatSlotLabel(slotName);
+    }
+
+    /** Normalizes corrupted mojibake, en-dash, em-dash, or hyphen separators in slot labels to ' - '. */
+    public static String formatSlotLabel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String normalized = raw.trim()
+                .replace(MOJIBAKE_EN_DASH, " - ")
+                .replace("\u2013", " - ")
+                .replace("\u2014", " - ");
+        normalized = normalized.replaceAll("\\s*-\\s*", " - ").replaceAll("\\s{2,}", " ").trim();
+        return normalized;
+    }
+
     @Override
     public String toString() {
-        return slotName != null ? slotName : "Slot #" + id;
+        String formatted = getFormattedSlotName();
+        return !formatted.isEmpty() ? formatted : "Slot #" + id;
     }
 }
