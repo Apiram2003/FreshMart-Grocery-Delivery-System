@@ -37,6 +37,7 @@ public class K2639217_InvoiceRepository {
 
     private static final String FIND_BY_ID = BASE_SELECT + "WHERE i.id = ?";
     private static final String FIND_BY_ORDER_ID = BASE_SELECT + "WHERE i.order_id = ?";
+    private static final String FIND_BY_ORDER_CODE = BASE_SELECT + "WHERE UPPER(o.code) = UPPER(?)";
     private static final String FIND_BY_NUMBER = BASE_SELECT + "WHERE UPPER(i.invoice_number) = UPPER(?)";
 
     private static final String INSERT_INVOICE =
@@ -126,6 +127,17 @@ public class K2639217_InvoiceRepository {
         }
         try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_NUMBER)) {
             stmt.setString(1, invoiceNumber.trim());
+            return executeSingleQuery(connection, stmt);
+        }
+    }
+
+    public K2639217_Invoice findByOrderCode(Connection connection, String orderCode) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        if (orderCode == null || orderCode.isBlank()) {
+            return null;
+        }
+        try (PreparedStatement stmt = connection.prepareStatement(FIND_BY_ORDER_CODE)) {
+            stmt.setString(1, orderCode.trim());
             return executeSingleQuery(connection, stmt);
         }
     }

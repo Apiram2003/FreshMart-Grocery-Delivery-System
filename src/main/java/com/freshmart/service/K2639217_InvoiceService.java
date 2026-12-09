@@ -100,6 +100,22 @@ public class K2639217_InvoiceService {
         return invoice;
     }
 
+    public K2639217_Invoice getInvoiceByOrderCode(String orderCode) throws SQLException {
+        try (Connection connection = connectionSupplier.open()) {
+            return getInvoiceByOrderCode(connection, orderCode);
+        }
+    }
+
+    public K2639217_Invoice getInvoiceByOrderCode(Connection connection, String orderCode) throws SQLException {
+        Objects.requireNonNull(connection, "Database connection must not be null.");
+        requireAuthenticatedViewer();
+        K2639217_Invoice invoice = invoiceRepository.findByOrderCode(connection, orderCode);
+        if (invoice != null) {
+            enforceOwnership(invoice);
+        }
+        return invoice;
+    }
+
     public void exportInvoiceToPdf(K2639217_Invoice invoice, File outputFile) throws IOException {
         Objects.requireNonNull(invoice, "Invoice must not be null.");
         Objects.requireNonNull(outputFile, "Output file must not be null.");

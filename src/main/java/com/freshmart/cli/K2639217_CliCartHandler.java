@@ -26,6 +26,7 @@ public class K2639217_CliCartHandler {
     public enum CartExitAction {
         BACK,
         CONTINUE_SHOPPING,
+        PROCEED_TO_CHECKOUT,
         SIGN_IN,
         REGISTER
     }
@@ -352,8 +353,7 @@ public class K2639217_CliCartHandler {
 
             formatter.printSuccess("Cart is eligible for checkout (Final Payable: "
                     + formatter.formatCurrency(billing.getFinalPayableAmount()) + ").");
-            formatter.printInfo("Delivery order placement and invoice generation will be connected in CLI05.");
-            return null;
+            return CartExitAction.PROCEED_TO_CHECKOUT;
         } catch (SecurityException ex) {
             formatter.printError(ex.getMessage());
             return null;

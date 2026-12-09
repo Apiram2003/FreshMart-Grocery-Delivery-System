@@ -17,8 +17,10 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Terminal presentation handler for M06 Product Browsing and Search (Customer & Guest).
- * Reuses K2639217_ProductService search/filter/sort/pagination and K2639217_CartService.
+ * Terminal presentation handler for M06 Product Browsing and Search (Customer &
+ * Guest).
+ * Reuses K2639217_ProductService search/filter/sort/pagination and
+ * K2639217_CartService.
  */
 public class K2639217_CliCatalogueHandler {
 
@@ -31,12 +33,12 @@ public class K2639217_CliCatalogueHandler {
     private final K2639217_SessionManager sessionManager;
 
     public K2639217_CliCatalogueHandler(K2639217_CliInput input,
-                                        K2639217_CliFormatter formatter,
-                                        PrintStream out,
-                                        K2639217_ProductService productService,
-                                        K2639217_CategoryService categoryService,
-                                        K2639217_CartService cartService,
-                                        K2639217_SessionManager sessionManager) {
+            K2639217_CliFormatter formatter,
+            PrintStream out,
+            K2639217_ProductService productService,
+            K2639217_CategoryService categoryService,
+            K2639217_CartService cartService,
+            K2639217_SessionManager sessionManager) {
         this.input = Objects.requireNonNull(input, "CliInput must not be null.");
         this.formatter = Objects.requireNonNull(formatter, "CliFormatter must not be null.");
         this.out = Objects.requireNonNull(out, "PrintStream must not be null.");
@@ -51,7 +53,10 @@ public class K2639217_CliCatalogueHandler {
         return runCatalogueLoop(null, null, null, null, null, K2639217_ProductService.SortOption.DEFAULT);
     }
 
-    /** Prompts search/filter/sort criteria first, then opens paginated catalogue view. */
+    /**
+     * Prompts search/filter/sort criteria first, then opens paginated catalogue
+     * view.
+     */
     public boolean searchProducts() {
         if (!requireCustomerOrGuest()) {
             return false;
@@ -71,8 +76,8 @@ public class K2639217_CliCatalogueHandler {
     }
 
     private boolean runCatalogueLoop(String searchTerm, String categoryCode, String stockStatus,
-                                     BigDecimal minPrice, BigDecimal maxPrice,
-                                     K2639217_ProductService.SortOption sortOption) {
+            BigDecimal minPrice, BigDecimal maxPrice,
+            K2639217_ProductService.SortOption sortOption) {
         if (!requireCustomerOrGuest()) {
             return false;
         }
@@ -95,7 +100,7 @@ public class K2639217_CliCatalogueHandler {
                     String avail = "In Stock".equalsIgnoreCase(effStatus)
                             ? "In Stock (" + p.getStockQuantity() + ")"
                             : effStatus + " (Unavailable)";
-                    rows.add(new String[]{
+                    rows.add(new String[] {
                             p.getProductCode(),
                             truncate(p.getProductName(), 28),
                             p.getCategory() != null ? p.getCategory().getCategoryName() : "-",
@@ -106,7 +111,8 @@ public class K2639217_CliCatalogueHandler {
                     });
                 }
                 formatter.printTable(
-                        new String[]{"Code", "Product Name", "Category", "Unit Price", "Unit", "Stock", "Availability"},
+                        new String[] { "Code", "Product Name", "Category", "Unit Price", "Unit", "Stock",
+                                "Availability" },
                         rows,
                         "No active products match your search criteria.");
 
@@ -188,9 +194,12 @@ public class K2639217_CliCatalogueHandler {
             formatter.printSectionHeader("PRODUCT INFORMATION");
             out.println("Product Code:        " + product.getProductCode());
             out.println("Product Name:        " + product.getProductName());
-            out.println("Category:            " + (product.getCategory() != null ? product.getCategory().getCategoryName() : "-"));
-            out.println("Description:         " + (product.getDescription() != null && !product.getDescription().isBlank()
-                    ? product.getDescription() : "-"));
+            out.println("Category:            "
+                    + (product.getCategory() != null ? product.getCategory().getCategoryName() : "-"));
+            out.println(
+                    "Description:         " + (product.getDescription() != null && !product.getDescription().isBlank()
+                            ? product.getDescription()
+                            : "-"));
             out.println("Unit Price:          " + formatter.formatCurrency(product.getUnitPrice()));
             out.println("Unit of Measurement: " + product.getUnitOfMeasure());
             out.println("Available Stock:     " + product.getStockQuantity());
@@ -324,8 +333,8 @@ public class K2639217_CliCatalogueHandler {
     }
 
     private void printActiveFilters(String searchTerm, String categoryCode, String stockStatus,
-                                    BigDecimal minPrice, BigDecimal maxPrice,
-                                    K2639217_ProductService.SortOption sortOption) {
+            BigDecimal minPrice, BigDecimal maxPrice,
+            K2639217_ProductService.SortOption sortOption) {
         out.println("Filters -> Search: " + (searchTerm != null ? searchTerm : "All")
                 + " | Category: " + (categoryCode != null ? categoryCode : "All")
                 + " | Status: " + (stockStatus != null ? stockStatus : "All")
@@ -343,7 +352,8 @@ public class K2639217_CliCatalogueHandler {
     }
 
     private static String truncate(String text, int maxLen) {
-        if (text == null) return "-";
+        if (text == null)
+            return "-";
         return text.length() <= maxLen ? text : text.substring(0, maxLen - 3) + "...";
     }
 
@@ -356,8 +366,8 @@ public class K2639217_CliCatalogueHandler {
         final K2639217_ProductService.SortOption sortOption;
 
         FilterCriteria(String searchTerm, String categoryCode, String stockStatus,
-                       BigDecimal minPrice, BigDecimal maxPrice,
-                       K2639217_ProductService.SortOption sortOption) {
+                BigDecimal minPrice, BigDecimal maxPrice,
+                K2639217_ProductService.SortOption sortOption) {
             this.searchTerm = searchTerm;
             this.categoryCode = categoryCode;
             this.stockStatus = stockStatus;

@@ -323,20 +323,15 @@ class K2639217_CliShoppingWorkflowTest {
         // First test exact reference calculation with no price change:
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         PrintStream ps = new PrintStream(out, true, StandardCharsets.UTF_8);
-        // 1 (View Cart + Billing) -> 8 (Checkout eligible!) -> 2 (Update FRT-0002 qty 2)
-        // -> 3 (Remove FRT-0002 'y') -> 4 (Clear Cart cancel 'n') -> 0 (Back)
+        // 1 (View Cart + Billing) -> 8 (Checkout eligible -> PROCEED_TO_CHECKOUT)
         String script = String.join("\n",
                 "1",
-                "8",
-                "2", "FRT-0002", "2",
-                "3", "FRT-0002", "y",
-                "4", "n",
-                "0") + "\n";
+                "8") + "\n";
 
         K2639217_CliCartHandler handler = new K2639217_CliCartHandler(
                 new K2639217_CliInput(new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8)), ps, false),
                 new K2639217_CliFormatter(ps, false), ps, cartSvc, session);
-        assertEquals(K2639217_CliCartHandler.CartExitAction.BACK, handler.runMenu());
+        assertEquals(K2639217_CliCartHandler.CartExitAction.PROCEED_TO_CHECKOUT, handler.runMenu());
 
         String text = out.toString(StandardCharsets.UTF_8);
         assertTrue(text.contains("LKR 10500.00"));
@@ -346,16 +341,28 @@ class K2639217_CliShoppingWorkflowTest {
         assertTrue(text.contains("LKR 629.25"));
         assertTrue(text.contains("LKR 11504.25"));
         assertTrue(text.contains("Cart is eligible for checkout (Final Payable: LKR 11504.25)."));
-        assertTrue(text.contains("Clear cart cancelled."));
+
+        // Update qty, remove item, clear cart cancel, back
+        ByteArrayOutputStream opsOut = new ByteArrayOutputStream();
+        PrintStream opsPs = new PrintStream(opsOut, true, StandardCharsets.UTF_8);
+        String opsScript = String.join("\n",
+                "2", "FRT-0002", "2",
+                "3", "FRT-0002", "y",
+                "4", "n",
+                "0") + "\n";
+        assertEquals(K2639217_CliCartHandler.CartExitAction.BACK, new K2639217_CliCartHandler(
+                new K2639217_CliInput(new ByteArrayInputStream(opsScript.getBytes(StandardCharsets.UTF_8)), opsPs, false),
+                new K2639217_CliFormatter(opsPs, false), opsPs, cartSvc, session).runMenu());
+        assertTrue(opsOut.toString(StandardCharsets.UTF_8).contains("Clear cart cancelled."));
 
         // Price change acknowledgement test
         prodSvc.findByCode("VEG-0001").setUnitPrice(new BigDecimal("2900.00"));
         ByteArrayOutputStream ackOut = new ByteArrayOutputStream();
         PrintStream ackPs = new PrintStream(ackOut, true, StandardCharsets.UTF_8);
-        String ackScript = String.join("\n", "8", "7", "y", "8", "0") + "\n";
-        new K2639217_CliCartHandler(
+        String ackScript = String.join("\n", "8", "7", "y", "8") + "\n";
+        assertEquals(K2639217_CliCartHandler.CartExitAction.PROCEED_TO_CHECKOUT, new K2639217_CliCartHandler(
                 new K2639217_CliInput(new ByteArrayInputStream(ackScript.getBytes(StandardCharsets.UTF_8)), ackPs, false),
-                new K2639217_CliFormatter(ackPs, false), ackPs, cartSvc, session).runMenu();
+                new K2639217_CliFormatter(ackPs, false), ackPs, cartSvc, session).runMenu());
         String ackText = ackOut.toString(StandardCharsets.UTF_8);
         assertTrue(ackText.contains("Please acknowledge product price changes before proceeding to checkout."));
         assertTrue(ackText.contains("LKR 2800.00 -> LKR 2900.00"));

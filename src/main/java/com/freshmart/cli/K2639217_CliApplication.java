@@ -47,6 +47,8 @@ public class K2639217_CliApplication {
     private final K2639217_CliInventoryHandler inventoryHandler;
     private final K2639217_CliCatalogueHandler catalogueHandler;
     private final K2639217_CliCartHandler cartHandler;
+    private final K2639217_CliInvoiceHandler invoiceHandler;
+    private final K2639217_CliCheckoutHandler checkoutHandler;
 
     private final K2639217_SessionManager sessionManager;
     private final K2639217_AuthService authService;
@@ -112,6 +114,10 @@ public class K2639217_CliApplication {
                 input, formatter, out, productService, categoryService, cartService, sessionManager);
         this.cartHandler = new K2639217_CliCartHandler(
                 input, formatter, out, cartService, sessionManager);
+        this.invoiceHandler = new K2639217_CliInvoiceHandler(
+                input, formatter, out, invoiceService, sessionManager);
+        this.checkoutHandler = new K2639217_CliCheckoutHandler(
+                input, formatter, out, orderService, cartService, authService, invoiceHandler, sessionManager);
     }
 
     /**
@@ -166,6 +172,8 @@ public class K2639217_CliApplication {
         this.cartHandler = cartService != null
                 ? new K2639217_CliCartHandler(input, formatter, out, cartService, sessionManager)
                 : null;
+        this.invoiceHandler = null;
+        this.checkoutHandler = null;
     }
 
     public static void main(String[] args) {
@@ -335,9 +343,21 @@ public class K2639217_CliApplication {
                     runShopLoop(false, true);
                     break;
                 case 5:
+                    if (checkoutHandler != null) {
+                        checkoutHandler.runCheckout();
+                    } else {
+                        formatter.printInfo("Checkout service is not configured.");
+                    }
+                    break;
                 case 6:
+                    formatter.printInfo("Order History and Cancellation will be connected in CLI06.");
+                    break;
                 case 7:
-                    formatter.printInfo("Checkout, Orders, and Invoice viewing will be connected in CLI05.");
+                    if (invoiceHandler != null) {
+                        invoiceHandler.lookupAndManageInvoice();
+                    } else {
+                        formatter.printInfo("Invoice service is not configured.");
+                    }
                     break;
                 case 8:
                     authHandler.manageCustomerProfile();
@@ -386,6 +406,13 @@ public class K2639217_CliApplication {
                         inCart = false;
                         useBrowse = true;
                         break;
+                    case PROCEED_TO_CHECKOUT:
+                        if (checkoutHandler != null) {
+                            checkoutHandler.runCheckout();
+                        } else {
+                            formatter.printInfo("Checkout service is not configured.");
+                        }
+                        return false;
                     case SIGN_IN:
                         if (authHandler.signIn()) {
                             return sessionManager.isCustomer() || sessionManager.isAdministrator();
