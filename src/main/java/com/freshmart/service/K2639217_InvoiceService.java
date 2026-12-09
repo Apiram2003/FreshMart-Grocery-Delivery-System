@@ -14,11 +14,8 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
-import org.apache.pdfbox.printing.PDFPageable;
 
 import java.awt.Color;
-import java.awt.print.PrinterException;
-import java.awt.print.PrinterJob;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -132,21 +129,6 @@ public class K2639217_InvoiceService {
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             document.save(out);
             return out.toByteArray();
-        }
-    }
-
-    public boolean printInvoice(K2639217_Invoice invoice) throws IOException, PrinterException {
-        Objects.requireNonNull(invoice, "Invoice must not be null.");
-        enforceOwnership(invoice);
-        try (PDDocument document = buildPdfDocument(invoice)) {
-            PrinterJob job = PrinterJob.getPrinterJob();
-            job.setJobName("FreshMart Invoice " + safe(invoice.getInvoiceNumber()));
-            job.setPageable(new PDFPageable(document));
-            if (job.printDialog()) {
-                job.print();
-                return true;
-            }
-            return false;
         }
     }
 

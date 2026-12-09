@@ -427,6 +427,18 @@ class K2639217_CliCatalogAdminWorkflowTest {
     }
 
     @Test
+    @DisplayName("CSV export escaping neutralizes spreadsheet formula injection and escapes quotes")
+    void testCsvEscapingAndFormulaProtection() {
+        assertEquals("\"'=SUM(A1:A2)\"", K2639217_CliInventoryHandler.escapeCsvText("=SUM(A1:A2)"));
+        assertEquals("\"'+1+1\"", K2639217_CliInventoryHandler.escapeCsvText("+1+1"));
+        assertEquals("\"'-cmd\"", K2639217_CliInventoryHandler.escapeCsvText("-cmd"));
+        assertEquals("\"'@SUM\"", K2639217_CliInventoryHandler.escapeCsvText("@SUM"));
+        assertEquals("\"Fresh \"\"Organic\"\" Carrot\"",
+                K2639217_CliInventoryHandler.escapeCsvText("Fresh \"Organic\" Carrot"));
+        assertEquals("\"\"", K2639217_CliInventoryHandler.escapeCsvText(null));
+    }
+
+    @Test
     @DisplayName("Rollback-safe MariaDB integration check for Product, Category, and Inventory services")
     void testRollbackSafeCatalogAndInventoryIntegration() throws Exception {
         K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();

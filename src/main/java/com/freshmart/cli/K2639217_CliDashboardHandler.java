@@ -328,6 +328,15 @@ public class K2639217_CliDashboardHandler {
                 new String[]{"Order No", "Order Date", "Status", "Payment", "Final Payable"},
                 ordRows,
                 "You have no orders yet.");
+
+        if (!d.getWeeklyOrderCounts().isEmpty()) {
+            formatter.printSectionHeader("LAST 7 DAYS ORDER ACTIVITY");
+            List<String[]> wkRows = new ArrayList<>();
+            for (Map.Entry<LocalDate, Integer> e : d.getWeeklyOrderCounts().entrySet()) {
+                wkRows.add(new String[]{formatter.formatDate(e.getKey()), String.valueOf(e.getValue())});
+            }
+            formatter.printTable(new String[]{"Date", "Orders"}, wkRows, "No weekly activity.");
+        }
     }
 
     /** Iterative Guest Dashboard showing public categories, featured In-Stock products, and guest cart summary. */
