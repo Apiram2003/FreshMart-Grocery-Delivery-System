@@ -2,10 +2,12 @@ package com.freshmart.service;
 
 import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.model.K2639217_BillingResult;
 import com.freshmart.model.K2639217_Cart;
 import com.freshmart.model.K2639217_CartItem;
 import com.freshmart.model.K2639217_Product;
 import com.freshmart.repository.K2639217_CartRepository;
+import com.freshmart.repository.K2639217_CategoryRepository;
 import com.freshmart.repository.K2639217_ProductRepository;
 import com.freshmart.session.K2639217_SessionManager;
 
@@ -31,6 +33,7 @@ public class K2639217_CartService {
     private final K2639217_ProductRepository productRepository;
     private final K2639217_SessionManager sessionManager;
     private final ConnectionSupplier connectionSupplier;
+    private final K2639217_BillingService billingService;
 
     /** In-memory guest cart keyed by normalized uppercase product code to preserve insertion order. */
     private final Map<String, K2639217_CartItem> guestItems = new LinkedHashMap<>();
@@ -38,6 +41,24 @@ public class K2639217_CartService {
     @FunctionalInterface
     public interface ConnectionSupplier {
         Connection open() throws SQLException;
+    }
+
+    public static final class CartWithBilling {
+        private final K2639217_Cart cart;
+        private final K2639217_BillingResult billingResult;
+
+        public CartWithBilling(K2639217_Cart cart, K2639217_BillingResult billingResult) {
+            this.cart = Objects.requireNonNull(cart);
+            this.billingResult = Objects.requireNonNull(billingResult);
+        }
+
+        public K2639217_Cart getCart() {
+            return cart;
+        }
+
+        public K2639217_BillingResult getBillingResult() {
+            return billingResult;
+        }
     }
 
     public K2639217_CartService() {
@@ -53,10 +74,43 @@ public class K2639217_CartService {
                                 K2639217_ProductRepository productRepository,
                                 K2639217_SessionManager sessionManager,
                                 ConnectionSupplier connectionSupplier) {
+        this(cartRepository, productRepository, sessionManager, connectionSupplier,
+                new K2639217_BillingService(new K2639217_CategoryBasedBillingStrategy(),
+                        new K2639217_CategoryRepository(), connectionSupplier::open));
+    }
+
+    public K2639217_CartService(K2639217_CartRepository cartRepository,
+                                K2639217_ProductRepository productRepository,
+                                K2639217_SessionManager sessionManager,
+                                ConnectionSupplier connectionSupplier,
+                                K2639217_BillingService billingService) {
         this.cartRepository = Objects.requireNonNull(cartRepository);
         this.productRepository = Objects.requireNonNull(productRepository);
         this.sessionManager = Objects.requireNonNull(sessionManager);
         this.connectionSupplier = Objects.requireNonNull(connectionSupplier);
+        this.billingService = Objects.requireNonNull(billingService);
+    }
+
+    public CartWithBilling getCartWithBillingPreview() throws SQLException {
+        try (Connection connection = connectionSupplier.open()) {
+            return getCartWithBillingPreview(connection);
+        }
+    }
+
+    public CartWithBilling getCartWithBillingPreview(Connection connection) throws SQLException {
+        K2639217_Cart cart = getCart(connection);
+        K2639217_BillingResult billing = billingService.calculateWithLatestCategoryRules(connection, cart);
+        return new CartWithBilling(cart, billing);
+    }
+
+    public K2639217_BillingResult calculateBillingPreview(K2639217_Cart cart) throws SQLException {
+        try (Connection connection = connectionSupplier.open()) {
+            return calculateBillingPreview(connection, cart);
+        }
+    }
+
+    public K2639217_BillingResult calculateBillingPreview(Connection connection, K2639217_Cart cart) throws SQLException {
+        return billingService.calculateWithLatestCategoryRules(connection, cart);
     }
 
     public K2639217_Cart getCart() throws SQLException {

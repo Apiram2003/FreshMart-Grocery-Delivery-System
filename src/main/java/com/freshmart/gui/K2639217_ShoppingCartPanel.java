@@ -1,7 +1,9 @@
 package com.freshmart.gui;
 
+import com.freshmart.model.K2639217_BillingResult;
 import com.freshmart.model.K2639217_Cart;
 import com.freshmart.model.K2639217_CartItem;
+import com.freshmart.model.K2639217_CategoryBillingSummary;
 import com.freshmart.model.K2639217_Product;
 import com.freshmart.service.K2639217_CartService;
 import com.freshmart.session.K2639217_SessionManager;
@@ -41,10 +43,19 @@ public class K2639217_ShoppingCartPanel extends JPanel {
     private JButton acknowledgePricesBtn;
     private JTable cartTable;
     private DefaultTableModel tableModel;
+    private JTable categoryBillingTable;
+    private DefaultTableModel categoryBillingTableModel;
 
     private JLabel distinctCountLabel;
-    private JLabel totalUnitsLabel;
-    private JLabel subtotalLabel;
+    private JLabel productSubtotalLabel;
+    private JLabel discountLabel;
+    private JLabel discountedSubtotalLabel;
+    private JLabel deliveryFeeLabel;
+    private JLabel taxLabel;
+    private JLabel finalPayableLabel;
+    private JLabel eligibilityLabel;
+    private JTextArea validationWarningsArea;
+
     private JLabel guestNoticeLabel;
     private JButton guestSignInBtn;
     private JButton guestRegisterBtn;
@@ -144,16 +155,49 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         cartTable.getTableHeader().setBackground(PRIMARY_GREEN);
         cartTable.getTableHeader().setForeground(Color.WHITE);
 
-        add(new JScrollPane(cartTable), BorderLayout.CENTER);
+        // Category Billing Breakdown Table
+        String[] catColumns = {
+                "Category", "Product Subtotal", "Min Order", "Discount Rate",
+                "Discount", "Delivery Fee", "Tax Rate", "Tax", "Category Payable", "Min Order Status"
+        };
+        categoryBillingTableModel = new DefaultTableModel(catColumns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        categoryBillingTable = new JTable(categoryBillingTableModel);
+        categoryBillingTable.setFont(UI_FONT);
+        categoryBillingTable.setRowHeight(25);
+        categoryBillingTable.getTableHeader().setFont(BOLD_FONT);
+        categoryBillingTable.getTableHeader().setBackground(DARK_GREEN);
+        categoryBillingTable.getTableHeader().setForeground(Color.WHITE);
 
-        // Bottom Summary Panel
-        JPanel bottomPanel = new JPanel(new BorderLayout(10, 8));
+        JPanel breakdownPanel = new JPanel(new BorderLayout(0, 4));
+        breakdownPanel.setBackground(Color.WHITE);
+        JLabel breakdownTitle = new JLabel("Category Billing Breakdown (Estimated)");
+        breakdownTitle.setFont(BOLD_FONT);
+        breakdownTitle.setForeground(TEXT_PRIMARY);
+        breakdownPanel.add(breakdownTitle, BorderLayout.NORTH);
+        breakdownPanel.add(new JScrollPane(categoryBillingTable), BorderLayout.CENTER);
+
+        JSplitPane centerSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                new JScrollPane(cartTable), breakdownPanel);
+        centerSplit.setResizeWeight(0.58);
+        centerSplit.setDividerSize(6);
+        add(centerSplit, BorderLayout.CENTER);
+
+        // Bottom Summary & Warnings Panel
+        JPanel bottomPanel = new JPanel(new BorderLayout(12, 8));
         bottomPanel.setBackground(BG_LIGHT);
         bottomPanel.setBorder(new EmptyBorder(10, 12, 10, 12));
 
+        JPanel leftBottom = new JPanel(new BorderLayout(0, 6));
+        leftBottom.setBackground(BG_LIGHT);
+
         JPanel guestPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         guestPanel.setBackground(BG_LIGHT);
-        guestNoticeLabel = new JLabel("Guest cart is temporary. Sign in or create an account to save & transfer items.");
+        guestNoticeLabel = new JLabel("Guest mode: you may preview billing, but you must sign in to place orders.");
         guestNoticeLabel.setFont(UI_FONT);
         guestNoticeLabel.setForeground(TEXT_SECONDARY);
 
@@ -174,30 +218,52 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         guestPanel.add(guestSignInBtn);
         guestPanel.add(guestRegisterBtn);
 
-        JPanel summaryPanel = new JPanel(new GridLayout(3, 1, 0, 3));
+        validationWarningsArea = new JTextArea(4, 42);
+        validationWarningsArea.setFont(UI_FONT);
+        validationWarningsArea.setEditable(false);
+        validationWarningsArea.setLineWrap(true);
+        validationWarningsArea.setWrapStyleWord(true);
+        validationWarningsArea.setBackground(Color.WHITE);
+        validationWarningsArea.setForeground(ERROR_RED);
+        validationWarningsArea.setBorder(new EmptyBorder(4, 6, 4, 6));
+
+        leftBottom.add(guestPanel, BorderLayout.NORTH);
+        leftBottom.add(new JScrollPane(validationWarningsArea), BorderLayout.CENTER);
+
+        JPanel summaryPanel = new JPanel(new GridLayout(8, 1, 0, 2));
         summaryPanel.setBackground(BG_LIGHT);
 
-        distinctCountLabel = new JLabel("Distinct Products: 0");
-        distinctCountLabel.setFont(UI_FONT);
-        distinctCountLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-
-        totalUnitsLabel = new JLabel("Total Requested Units: 0");
-        totalUnitsLabel.setFont(UI_FONT);
-        totalUnitsLabel.setHorizontalAlignment(SwingConstants.RIGHT);
-
-        subtotalLabel = new JLabel("Estimated Product Subtotal: LKR 0.00 (excludes delivery, discounts & tax)");
-        subtotalLabel.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        subtotalLabel.setForeground(PRIMARY_GREEN);
-        subtotalLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+        distinctCountLabel = rightLabel("Distinct Products: 0 | Total Units: 0", UI_FONT, TEXT_SECONDARY);
+        productSubtotalLabel = rightLabel("Product Subtotal: LKR 0.00", UI_FONT, TEXT_PRIMARY);
+        discountLabel = rightLabel("Discount: LKR 0.00", UI_FONT, TEXT_PRIMARY);
+        discountedSubtotalLabel = rightLabel("Discounted Product Subtotal: LKR 0.00", UI_FONT, TEXT_PRIMARY);
+        deliveryFeeLabel = rightLabel("Delivery Fee: LKR 0.00", UI_FONT, TEXT_PRIMARY);
+        taxLabel = rightLabel("Tax: LKR 0.00", UI_FONT, TEXT_PRIMARY);
+        finalPayableLabel = rightLabel("Estimated Final Payable: LKR 0.00",
+                new Font("Segoe UI", Font.BOLD, 15), PRIMARY_GREEN);
+        eligibilityLabel = rightLabel("Checkout Status: Cart is empty", BOLD_FONT, TEXT_SECONDARY);
 
         summaryPanel.add(distinctCountLabel);
-        summaryPanel.add(totalUnitsLabel);
-        summaryPanel.add(subtotalLabel);
+        summaryPanel.add(productSubtotalLabel);
+        summaryPanel.add(discountLabel);
+        summaryPanel.add(discountedSubtotalLabel);
+        summaryPanel.add(deliveryFeeLabel);
+        summaryPanel.add(taxLabel);
+        summaryPanel.add(finalPayableLabel);
+        summaryPanel.add(eligibilityLabel);
 
-        bottomPanel.add(guestPanel, BorderLayout.WEST);
+        bottomPanel.add(leftBottom, BorderLayout.CENTER);
         bottomPanel.add(summaryPanel, BorderLayout.EAST);
 
         add(bottomPanel, BorderLayout.SOUTH);
+    }
+
+    private JLabel rightLabel(String text, Font font, Color color) {
+        JLabel l = new JLabel(text);
+        l.setFont(font);
+        l.setForeground(color);
+        l.setHorizontalAlignment(SwingConstants.RIGHT);
+        return l;
     }
 
     public void refreshCart() {
@@ -207,18 +273,18 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         guestRegisterBtn.setVisible(isGuest);
 
         bannerLabel.setForeground(TEXT_SECONDARY);
-        bannerLabel.setText("Revalidating cart items...");
+        bannerLabel.setText("Revalidating cart items and calculating billing preview...");
 
-        new SwingWorker<K2639217_Cart, Void>() {
+        new SwingWorker<K2639217_CartService.CartWithBilling, Void>() {
             @Override
-            protected K2639217_Cart doInBackground() throws Exception {
-                return cartService.getCart();
+            protected K2639217_CartService.CartWithBilling doInBackground() throws Exception {
+                return cartService.getCartWithBillingPreview();
             }
 
             @Override
             protected void done() {
                 try {
-                    renderCart(get());
+                    renderCartWithBilling(get());
                     if (onCartChanged != null) {
                         onCartChanged.run();
                     }
@@ -231,7 +297,10 @@ public class K2639217_ShoppingCartPanel extends JPanel {
         }.execute();
     }
 
-    private void renderCart(K2639217_Cart cart) {
+    private void renderCartWithBilling(K2639217_CartService.CartWithBilling data) {
+        K2639217_Cart cart = data.getCart();
+        K2639217_BillingResult billing = data.getBillingResult();
+
         currentItems = new ArrayList<>(cart.getItems());
         tableModel.setRowCount(0);
 
@@ -254,31 +323,68 @@ public class K2639217_ShoppingCartPanel extends JPanel {
             });
         }
 
-        distinctCountLabel.setText("Distinct Products: " + cart.getDistinctProductCount());
-        totalUnitsLabel.setText("Total Requested Units: " + cart.getTotalUnits());
-        subtotalLabel.setText("Estimated Product Subtotal: LKR "
-                + cart.getEstimatedSubtotal().toPlainString()
-                + " (excludes delivery, discounts & tax)");
+        categoryBillingTableModel.setRowCount(0);
+        for (K2639217_CategoryBillingSummary s : billing.getCategorySummaries()) {
+            String minStatus = s.isMinimumOrderMet()
+                    ? "Met"
+                    : "Shortfall: LKR " + s.getMinimumOrderShortfall().toPlainString();
+            categoryBillingTableModel.addRow(new Object[]{
+                    s.getCategoryName(),
+                    "LKR " + s.getProductSubtotal().toPlainString(),
+                    "LKR " + s.getMinimumOrderRequirement().toPlainString(),
+                    s.getDiscountRate().toPlainString() + "%",
+                    "LKR " + s.getDiscountAmount().toPlainString(),
+                    "LKR " + s.getDeliveryFee().toPlainString(),
+                    s.getTaxRate().toPlainString() + "%",
+                    "LKR " + s.getTaxAmount().toPlainString(),
+                    "LKR " + s.getCategoryPayableAmount().toPlainString(),
+                    minStatus
+            });
+        }
+
+        distinctCountLabel.setText("Distinct Products: " + cart.getDistinctProductCount()
+                + " | Total Units: " + cart.getTotalUnits());
+        productSubtotalLabel.setText("Product Subtotal: LKR " + billing.getTotalProductSubtotal().toPlainString());
+        discountLabel.setText("Discount (" + (billing.isDiscountEligible() ? "Eligible > LKR 10,000.00" : "Not Eligible")
+                + "): -LKR " + billing.getTotalDiscount().toPlainString());
+        discountedSubtotalLabel.setText("Discounted Product Subtotal: LKR "
+                + billing.getDiscountedProductSubtotal().toPlainString());
+        deliveryFeeLabel.setText("Delivery Fee: LKR " + billing.getTotalDeliveryFee().toPlainString());
+        taxLabel.setText("Tax: LKR " + billing.getTotalTax().toPlainString());
+        finalPayableLabel.setText("Estimated Final Payable: LKR " + billing.getFinalPayableAmount().toPlainString());
 
         boolean unackPrices = cart.hasUnacknowledgedPriceChanges();
         boolean availWarn = cart.hasAvailabilityWarnings();
         acknowledgePricesBtn.setVisible(unackPrices);
 
         if (currentItems.isEmpty()) {
+            eligibilityLabel.setForeground(TEXT_SECONDARY);
+            eligibilityLabel.setText("Checkout Status: Cart is empty");
+            validationWarningsArea.setForeground(TEXT_SECONDARY);
+            validationWarningsArea.setText("Your shopping cart is empty. Browse products to add items.");
             bannerLabel.setForeground(TEXT_SECONDARY);
             bannerLabel.setText("Your shopping cart is empty. Browse products to add items.");
-        } else if (availWarn && unackPrices) {
-            bannerLabel.setForeground(ERROR_RED);
-            bannerLabel.setText("Attention: Some items have availability warnings and unacknowledged price changes.");
-        } else if (availWarn) {
-            bannerLabel.setForeground(ERROR_RED);
-            bannerLabel.setText("Attention: One or more items are unavailable or exceed stock. Please adjust or remove them.");
-        } else if (unackPrices) {
-            bannerLabel.setForeground(WARN_AMBER);
-            bannerLabel.setText("Price change detected. Please review updated prices and click 'Acknowledge Price Changes'.");
-        } else {
+        } else if (!billing.isCheckoutEligible()) {
+            eligibilityLabel.setForeground(ERROR_RED);
+            eligibilityLabel.setText("Checkout Status: Ineligible (see warnings)");
+            validationWarningsArea.setForeground(ERROR_RED);
+            validationWarningsArea.setText(String.join("\n", billing.getValidationErrors()));
+            bannerLabel.setForeground(availWarn ? ERROR_RED : WARN_AMBER);
+            bannerLabel.setText("Billing preview calculated, but checkout requirements are not yet met.");
+        } else if (sessionManager.isGuest()) {
+            eligibilityLabel.setForeground(WARN_AMBER);
+            eligibilityLabel.setText("Checkout Status: Guest preview only (Sign in required)");
+            validationWarningsArea.setForeground(TEXT_SECONDARY);
+            validationWarningsArea.setText("All cart items and category minimums are valid. Sign in or register to place an order.");
             bannerLabel.setForeground(PRIMARY_GREEN);
-            bannerLabel.setText("All cart items are in stock and up to date.");
+            bannerLabel.setText("Billing preview up to date.");
+        } else {
+            eligibilityLabel.setForeground(PRIMARY_GREEN);
+            eligibilityLabel.setText("Checkout Status: Eligible");
+            validationWarningsArea.setForeground(PRIMARY_GREEN);
+            validationWarningsArea.setText("All items are in stock, prices are acknowledged, and category minimums are met.");
+            bannerLabel.setForeground(PRIMARY_GREEN);
+            bannerLabel.setText("All cart items and category billing rules are valid.");
         }
     }
 
@@ -375,16 +481,18 @@ public class K2639217_ShoppingCartPanel extends JPanel {
     }
 
     private void executeCartMutation(CartTask task) {
-        new SwingWorker<K2639217_Cart, Void>() {
+        new SwingWorker<K2639217_CartService.CartWithBilling, Void>() {
             @Override
-            protected K2639217_Cart doInBackground() throws Exception {
-                return task.run();
+            protected K2639217_CartService.CartWithBilling doInBackground() throws Exception {
+                K2639217_Cart updatedCart = task.run();
+                K2639217_BillingResult billing = cartService.calculateBillingPreview(updatedCart);
+                return new K2639217_CartService.CartWithBilling(updatedCart, billing);
             }
 
             @Override
             protected void done() {
                 try {
-                    renderCart(get());
+                    renderCartWithBilling(get());
                     if (onCartChanged != null) {
                         onCartChanged.run();
                     }
