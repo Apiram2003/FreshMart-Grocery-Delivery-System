@@ -45,6 +45,8 @@ public class K2639217_CliApplication {
     private final K2639217_CliProductHandler productHandler;
     private final K2639217_CliCategoryHandler categoryHandler;
     private final K2639217_CliInventoryHandler inventoryHandler;
+    private final K2639217_CliCatalogueHandler catalogueHandler;
+    private final K2639217_CliCartHandler cartHandler;
 
     private final K2639217_SessionManager sessionManager;
     private final K2639217_AuthService authService;
@@ -106,6 +108,10 @@ public class K2639217_CliApplication {
                 input, formatter, out, categoryService, sessionManager);
         this.inventoryHandler = new K2639217_CliInventoryHandler(
                 input, formatter, out, inventoryService, productService, sessionManager);
+        this.catalogueHandler = new K2639217_CliCatalogueHandler(
+                input, formatter, out, productService, categoryService, cartService, sessionManager);
+        this.cartHandler = new K2639217_CliCartHandler(
+                input, formatter, out, cartService, sessionManager);
     }
 
     /**
@@ -153,6 +159,12 @@ public class K2639217_CliApplication {
                 : null;
         this.inventoryHandler = inventoryService != null && productService != null
                 ? new K2639217_CliInventoryHandler(input, formatter, out, inventoryService, productService, sessionManager)
+                : null;
+        this.catalogueHandler = productService != null && categoryService != null && cartService != null
+                ? new K2639217_CliCatalogueHandler(input, formatter, out, productService, categoryService, cartService, sessionManager)
+                : null;
+        this.cartHandler = cartService != null
+                ? new K2639217_CliCartHandler(input, formatter, out, cartService, sessionManager)
                 : null;
     }
 
@@ -314,9 +326,13 @@ public class K2639217_CliApplication {
                     formatter.printInfo("Customer Dashboard will be connected in CLI06.");
                     break;
                 case 2:
+                    runShopLoop(true, false);
+                    break;
                 case 3:
+                    runShopLoop(false, false);
+                    break;
                 case 4:
-                    formatter.printInfo("Product Browsing, Search, and Shopping Cart will be connected in CLI04.");
+                    runShopLoop(false, true);
                     break;
                 case 5:
                 case 6:
@@ -343,6 +359,50 @@ public class K2639217_CliApplication {
         }
     }
 
+    /**
+     * Iterative coordinator between Product Catalogue/Search and Shopping Cart.
+     * Returns true only when a Guest transitions to Sign In and authenticates.
+     */
+    private boolean runShopLoop(boolean browseMode, boolean startInCart) {
+        if (catalogueHandler == null || cartHandler == null) {
+            formatter.printInfo("Catalogue or Shopping Cart service is not configured.");
+            return false;
+        }
+        boolean inCart = startInCart;
+        boolean useBrowse = browseMode;
+        while (sessionManager.isCustomer() || sessionManager.isGuest()) {
+            if (!inCart) {
+                boolean goToCart = useBrowse
+                        ? catalogueHandler.browseCatalogue()
+                        : catalogueHandler.searchProducts();
+                if (!goToCart) {
+                    return false;
+                }
+                inCart = true;
+            } else {
+                K2639217_CliCartHandler.CartExitAction action = cartHandler.runMenu();
+                switch (action) {
+                    case CONTINUE_SHOPPING:
+                        inCart = false;
+                        useBrowse = true;
+                        break;
+                    case SIGN_IN:
+                        if (authHandler.signIn()) {
+                            return sessionManager.isCustomer() || sessionManager.isAdministrator();
+                        }
+                        break;
+                    case REGISTER:
+                        authHandler.registerCustomer();
+                        break;
+                    case BACK:
+                    default:
+                        return false;
+                }
+            }
+        }
+        return false;
+    }
+
     private void runGuestMenu() {
         boolean inGuestMenu = true;
         while (inGuestMenu && sessionManager.isGuest()) {
@@ -365,9 +425,22 @@ public class K2639217_CliApplication {
                     formatter.printInfo("Guest Dashboard will be connected in CLI06.");
                     break;
                 case 2:
+                    if (runShopLoop(true, false)) {
+                        inGuestMenu = false;
+                        routeAuthenticatedSession();
+                    }
+                    break;
                 case 3:
+                    if (runShopLoop(false, false)) {
+                        inGuestMenu = false;
+                        routeAuthenticatedSession();
+                    }
+                    break;
                 case 4:
-                    formatter.printInfo("Product Browsing, Search, and Guest Cart will be connected in CLI04.");
+                    if (runShopLoop(false, true)) {
+                        inGuestMenu = false;
+                        routeAuthenticatedSession();
+                    }
                     break;
                 case 5:
                     if (authHandler.signIn()) {
