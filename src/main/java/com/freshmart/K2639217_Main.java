@@ -3,19 +3,24 @@ package com.freshmart;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.gui.K2639217_AdminDashboardPanel;
 import com.freshmart.gui.K2639217_AdminOrderManagementPanel;
 import com.freshmart.gui.K2639217_CategoryPanel;
 import com.freshmart.gui.K2639217_CheckoutPanel;
+import com.freshmart.gui.K2639217_CustomerDashboardPanel;
 import com.freshmart.gui.K2639217_CustomerOrderHistoryPanel;
+import com.freshmart.gui.K2639217_GuestDashboardPanel;
 import com.freshmart.gui.K2639217_InventoryPanel;
 import com.freshmart.gui.K2639217_ProductCataloguePanel;
 import com.freshmart.gui.K2639217_ProductPanel;
 import com.freshmart.gui.K2639217_ShoppingCartPanel;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_Customer;
+import com.freshmart.model.K2639217_OrderStatus;
 import com.freshmart.repository.K2639217_CartRepository;
 import com.freshmart.repository.K2639217_CategoryRepository;
 import com.freshmart.repository.K2639217_CustomerRepository;
+import com.freshmart.repository.K2639217_DashboardRepository;
 import com.freshmart.repository.K2639217_DeliveryTimeSlotRepository;
 import com.freshmart.repository.K2639217_InvoiceRepository;
 import com.freshmart.repository.K2639217_OrderRepository;
@@ -27,6 +32,7 @@ import com.freshmart.service.K2639217_BillingService;
 import com.freshmart.service.K2639217_CartService;
 import com.freshmart.service.K2639217_CategoryBasedBillingStrategy;
 import com.freshmart.service.K2639217_CategoryService;
+import com.freshmart.service.K2639217_DashboardService;
 import com.freshmart.service.K2639217_InventoryService;
 import com.freshmart.service.K2639217_InvoiceService;
 import com.freshmart.service.K2639217_OrderService;
@@ -72,6 +78,7 @@ public class K2639217_Main {
     private final K2639217_CartService cartService;
     private final K2639217_OrderService orderService;
     private final K2639217_InvoiceService invoiceService;
+    private final K2639217_DashboardService dashboardService;
     private final K2639217_ProductRepository productRepository;
     private final K2639217_CategoryRepository categoryRepository;
     private final Preferences preferences;
@@ -125,6 +132,9 @@ public class K2639217_Main {
                 slotRepo, customerRepo, movementRepo, billingService, sessionManager,
                 Clock.system(K2639217_OrderService.BUSINESS_ZONE), dbConn::getConnection);
         this.invoiceService = new K2639217_InvoiceService(invoiceRepo, sessionManager, dbConn::getConnection);
+        this.dashboardService = new K2639217_DashboardService(
+                new K2639217_DashboardRepository(), categoryRepository, sessionManager,
+                Clock.system(K2639217_DashboardService.BUSINESS_ZONE), dbConn::getConnection);
         this.preferences = Preferences.userNodeForPackage(K2639217_Main.class);
     }
 
@@ -474,14 +484,6 @@ public class K2639217_Main {
         JPanel adminBody = new JPanel(adminCards);
         adminBody.setBackground(WHITE);
 
-        JPanel overview = new JPanel(new GridBagLayout());
-        overview.setBackground(WHITE);
-        JLabel welcome = new JLabel("Welcome, " + sessionManager.getActorIdentifier()
-                + " (Administrator ID: " + sessionManager.getUserId() + ")");
-        welcome.setFont(new Font("Segoe UI", Font.BOLD, 22));
-        welcome.setForeground(PRIMARY_GREEN);
-        overview.add(welcome);
-
         K2639217_ProductPanel productPanel = new K2639217_ProductPanel(
                 productRepository, productService, authService);
         K2639217_CategoryPanel categoryPanel = new K2639217_CategoryPanel(
@@ -490,15 +492,37 @@ public class K2639217_Main {
                 productRepository, inventoryService, productService, authService);
         K2639217_AdminOrderManagementPanel adminOrdersPanel = new K2639217_AdminOrderManagementPanel(
                 orderService, invoiceService);
+        K2639217_AdminDashboardPanel adminDashboard = new K2639217_AdminDashboardPanel(
+                dashboardService,
+                sessionManager,
+                () -> adminCards.show(adminBody, "products"),
+                () -> adminCards.show(adminBody, "categories"),
+                () -> adminCards.show(adminBody, "inventory"),
+                () -> {
+                    adminCards.show(adminBody, "orders");
+                    adminOrdersPanel.reloadOrders();
+                },
+                () -> {
+                    adminCards.show(adminBody, "inventory");
+                    inventoryPanel.filterByStockStatus("Low Stock");
+                },
+                () -> {
+                    adminCards.show(adminBody, "orders");
+                    adminOrdersPanel.filterByStatus(K2639217_OrderStatus.CONFIRMED);
+                }
+        );
 
-        adminBody.add(overview, "overview");
+        adminBody.add(adminDashboard, "overview");
         adminBody.add(productPanel, "products");
         adminBody.add(categoryPanel, "categories");
         adminBody.add(inventoryPanel, "inventory");
         adminBody.add(adminOrdersPanel, "orders");
 
-        JButton homeBtn = navButton("Home");
-        homeBtn.addActionListener(e -> adminCards.show(adminBody, "overview"));
+        JButton homeBtn = navButton("Dashboard");
+        homeBtn.addActionListener(e -> {
+            adminCards.show(adminBody, "overview");
+            adminDashboard.refreshDashboard();
+        });
 
         JButton productsBtn = navButton("Products");
         productsBtn.addActionListener(e -> adminCards.show(adminBody, "products"));
@@ -534,6 +558,7 @@ public class K2639217_Main {
 
         contentPanel.add(adminHomeCard, SCREEN_ADMIN_HOME);
         cardLayout.show(contentPanel, SCREEN_ADMIN_HOME);
+        adminDashboard.refreshDashboard();
     }
 
     // -------------------------------------------------------------------------
@@ -623,24 +648,39 @@ public class K2639217_Main {
                 refreshCartBadge
         );
 
-        JPanel overview = new JPanel(new GridBagLayout());
-        overview.setBackground(WHITE);
-        JLabel welcome = new JLabel("Welcome, " + fullName + " (Customer ID: " + sessionManager.getCustomerId() + ")");
-        welcome.setFont(new Font("Segoe UI", Font.BOLD, 22));
-        welcome.setForeground(PRIMARY_GREEN);
-        overview.add(welcome);
-
         K2639217_CustomerOrderHistoryPanel myOrdersPanel = new K2639217_CustomerOrderHistoryPanel(
                 orderService, invoiceService);
+        K2639217_CustomerDashboardPanel customerDashboard = new K2639217_CustomerDashboardPanel(
+                dashboardService,
+                orderService,
+                invoiceService,
+                sessionManager,
+                () -> {
+                    customerCards.show(customerBody, "browse");
+                    cataloguePanel.reloadCatalogue();
+                },
+                () -> {
+                    customerCards.show(customerBody, "cart");
+                    cartPanelRef[0].refreshCart();
+                },
+                () -> {
+                    customerCards.show(customerBody, "my_orders");
+                    myOrdersPanel.reloadOrders();
+                },
+                this::showCustomerProfileScreen
+        );
 
-        customerBody.add(overview, "overview");
+        customerBody.add(customerDashboard, "overview");
         customerBody.add(cataloguePanel, "browse");
         customerBody.add(cartPanelRef[0], "cart");
         customerBody.add(checkoutPanelRef[0], "checkout");
         customerBody.add(myOrdersPanel, "my_orders");
 
-        JButton homeBtn = navButton("Home");
-        homeBtn.addActionListener(e -> customerCards.show(customerBody, "overview"));
+        JButton homeBtn = navButton("Dashboard");
+        homeBtn.addActionListener(e -> {
+            customerCards.show(customerBody, "overview");
+            customerDashboard.refreshDashboard();
+        });
 
         JButton browseBtn = navButton("Browse Products");
         browseBtn.addActionListener(e -> {
@@ -682,6 +722,7 @@ public class K2639217_Main {
         contentPanel.add(customerHomeCard, SCREEN_CUSTOMER_HOME);
         cardLayout.show(contentPanel, SCREEN_CUSTOMER_HOME);
         refreshCartBadge.run();
+        customerDashboard.refreshDashboard();
     }
 
     private void showCustomerProfileScreen() {
@@ -865,19 +906,32 @@ public class K2639217_Main {
                 () -> transitionFromGuestPreservingCart(SCREEN_REGISTER)
         );
 
-        JPanel overview = new JPanel(new GridBagLayout());
-        overview.setBackground(WHITE);
-        JLabel msg = new JLabel("Welcome, Guest! Browse products and add items to your temporary cart. Sign in or create an account to save your cart.");
-        msg.setFont(new Font("Segoe UI", Font.BOLD, 16));
-        msg.setForeground(TEXT_PRIMARY);
-        overview.add(msg);
+        K2639217_GuestDashboardPanel guestDashboard = new K2639217_GuestDashboardPanel(
+                dashboardService,
+                cartService,
+                sessionManager,
+                () -> {
+                    guestCards.show(guestBody, "browse");
+                    cataloguePanel.reloadCatalogue();
+                },
+                () -> {
+                    guestCards.show(guestBody, "cart");
+                    guestCartRef[0].refreshCart();
+                },
+                () -> transitionFromGuestPreservingCart(SCREEN_LOGIN),
+                () -> transitionFromGuestPreservingCart(SCREEN_REGISTER),
+                () -> exitGuestMode(SCREEN_LOGIN)
+        );
 
-        guestBody.add(overview, "overview");
+        guestBody.add(guestDashboard, "overview");
         guestBody.add(cataloguePanel, "browse");
         guestBody.add(guestCartRef[0], "cart");
 
-        JButton homeBtn = navButton("Home");
-        homeBtn.addActionListener(e -> guestCards.show(guestBody, "overview"));
+        JButton homeBtn = navButton("Dashboard");
+        homeBtn.addActionListener(e -> {
+            guestCards.show(guestBody, "overview");
+            guestDashboard.refreshDashboard();
+        });
 
         JButton browseBtn = navButton("Browse Products");
         browseBtn.addActionListener(e -> {
@@ -910,6 +964,7 @@ public class K2639217_Main {
         guestHomeCard.add(guestBody, BorderLayout.CENTER);
         contentPanel.add(guestHomeCard, SCREEN_GUEST_HOME);
         cardLayout.show(contentPanel, SCREEN_GUEST_HOME);
+        guestDashboard.refreshDashboard();
     }
 
     private void transitionFromGuestPreservingCart(String targetScreen) {

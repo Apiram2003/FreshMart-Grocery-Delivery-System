@@ -61,6 +61,13 @@ public class K2639217_InventoryPanel extends JPanel {
         loadInventory();
     }
 
+    public void filterByStockStatus(String status) {
+        if (stockStatusFilterCombo != null) {
+            stockStatusFilterCombo.setSelectedItem(status);
+            loadInventory();
+        }
+    }
+
     private void initComponents() {
         JPanel toolbarPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 8));
         toolbarPanel.setBackground(new Color(0xF3F4F6));

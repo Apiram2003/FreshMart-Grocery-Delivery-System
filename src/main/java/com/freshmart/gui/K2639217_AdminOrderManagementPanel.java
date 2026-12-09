@@ -205,6 +205,13 @@ public class K2639217_AdminOrderManagementPanel extends JPanel {
         loadOrders(currentPage);
     }
 
+    public void filterByStatus(K2639217_OrderStatus status) {
+        if (statusCombo != null) {
+            statusCombo.setSelectedItem(status != null ? status : "All Statuses");
+            loadOrders(1);
+        }
+    }
+
     private void loadOrders(int page) {
         LocalDate deliveryDate;
         try {
