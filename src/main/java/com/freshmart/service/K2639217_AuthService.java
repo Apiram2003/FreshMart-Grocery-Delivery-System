@@ -491,13 +491,68 @@ public class K2639217_AuthService {
         String scope = catalog.isEmpty()
                 ? "default"
                 : catalog.toLowerCase().replaceAll("[^a-z0-9_]", "_");
-        String suffix = shortSha256Hex(url + "|" + catalog);
+        String serverIdentity = normalizeServerIdentity(url);
+        String suffix = shortSha256Hex(serverIdentity + "|" + catalog.toLowerCase());
         String prefix = "freshmart_admin_init_";
         int maxScopeLen = 64 - prefix.length() - 1 - suffix.length();
         if (scope.length() > maxScopeLen) {
             scope = scope.substring(0, maxScopeLen);
         }
         return prefix + scope + "_" + suffix;
+    }
+
+    static String normalizeServerIdentity(String jdbcUrl) {
+        if (jdbcUrl == null || jdbcUrl.isBlank()) {
+            return "";
+        }
+        String trimmed = jdbcUrl.trim();
+        int schemeIdx = trimmed.indexOf("://");
+        if (schemeIdx < 0) {
+            return trimmed.toLowerCase();
+        }
+        String afterScheme = trimmed.substring(schemeIdx + 3);
+        int slashIdx = afterScheme.indexOf('/');
+        int queryIdx = afterScheme.indexOf('?');
+        int endIdx = afterScheme.length();
+        if (slashIdx >= 0) {
+            endIdx = Math.min(endIdx, slashIdx);
+        }
+        if (queryIdx >= 0) {
+            endIdx = Math.min(endIdx, queryIdx);
+        }
+        String authority = afterScheme.substring(0, endIdx).trim().toLowerCase();
+        int atIdx = authority.lastIndexOf('@');
+        if (atIdx >= 0) {
+            authority = authority.substring(atIdx + 1);
+        }
+        if (authority.isEmpty()) {
+            return "";
+        }
+        String host = authority;
+        String port = "3306";
+        if (authority.startsWith("[")) {
+            int closeBracket = authority.indexOf(']');
+            if (closeBracket > 0) {
+                host = authority.substring(1, closeBracket);
+                if (closeBracket + 1 < authority.length() && authority.charAt(closeBracket + 1) == ':') {
+                    port = authority.substring(closeBracket + 2);
+                }
+            }
+        } else {
+            int colonIdx = authority.lastIndexOf(':');
+            if (colonIdx > 0) {
+                host = authority.substring(0, colonIdx);
+                port = authority.substring(colonIdx + 1);
+            }
+        }
+        if ("localhost".equals(host) || "127.0.0.1".equals(host)
+                || "::1".equals(host) || "0:0:0:0:0:0:0:1".equals(host)) {
+            host = "loopback";
+        }
+        if (port.isBlank()) {
+            port = "3306";
+        }
+        return host + ":" + port;
     }
 
     private static String shortSha256Hex(String value) {

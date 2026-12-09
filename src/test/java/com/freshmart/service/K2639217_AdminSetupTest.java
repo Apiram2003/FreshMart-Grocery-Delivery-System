@@ -20,6 +20,7 @@ import java.io.PrintStream;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
@@ -183,6 +184,88 @@ class K2639217_AdminSetupTest {
             assertFalse(userRepo.lockAcquired);
             assertFalse(userRepo.hasAnyAdmin());
         }
+    }
+
+    @Test
+    @DisplayName("Produces identical lock names for equivalent localhost and 127.0.0.1 JDBC URLs")
+    void testNamedLockIdentityConsistencyAcrossEquivalentUrls() throws SQLException {
+        Connection cLocal = mockConnectionWithCatalogAndUrl(
+                "freshmart_installation_test", "jdbc:mariadb://localhost:3306/freshmart_installation_test");
+        Connection cLoopback = mockConnectionWithCatalogAndUrl(
+                "freshmart_installation_test", "jdbc:mariadb://127.0.0.1:3306/freshmart_installation_test");
+        Connection cDefaultPortQuery = mockConnectionWithCatalogAndUrl(
+                "freshmart_installation_test", "jdbc:mariadb://127.0.0.1/freshmart_installation_test?useSSL=false");
+        Connection cOtherDb = mockConnectionWithCatalogAndUrl(
+                "freshmart_db", "jdbc:mariadb://127.0.0.1:3306/freshmart_db");
+
+        String lockLocal = K2639217_AuthService.buildAdminSetupLockName(cLocal);
+        String lockLoopback = K2639217_AuthService.buildAdminSetupLockName(cLoopback);
+        String lockQuery = K2639217_AuthService.buildAdminSetupLockName(cDefaultPortQuery);
+        String lockOtherDb = K2639217_AuthService.buildAdminSetupLockName(cOtherDb);
+
+        assertEquals(lockLocal, lockLoopback);
+        assertEquals(lockLocal, lockQuery);
+        assertNotEquals(lockLocal, lockOtherDb);
+        assertTrue(lockLocal.length() <= 64);
+    }
+
+    @Test
+    @DisplayName("CLI AdminSetup rejects invalid inputs, retries cleanly, and creates no admin on cancellation")
+    void testCliValidationRetriesAndCancellation() {
+        // Invalid username -> valid -> invalid email -> valid -> weak pwd -> valid -> mismatch -> match -> cancel 'n'
+        String cancelScript = String.join("\n",
+                "ab",
+                "valid_adm",
+                "not-an-email",
+                "valid.adm@example.com",
+                "weak",
+                "Admin@2026!",
+                "Mismatch@2026!",
+                "Admin@2026!",
+                "n") + "\n";
+        ByteArrayOutputStream outCancel = new ByteArrayOutputStream();
+        K2639217_AdminSetup setupCancel = new K2639217_AdminSetup(
+                new ByteArrayInputStream(cancelScript.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(outCancel, true, StandardCharsets.UTF_8),
+                null, authService, true);
+        assertEquals(1, setupCancel.run());
+        String textCancel = outCancel.toString(StandardCharsets.UTF_8);
+        assertTrue(textCancel.contains("Use 3-50 characters"));
+        assertTrue(textCancel.contains("Please enter a valid email address."));
+        assertTrue(textCancel.contains("Password must be 8-72 UTF-8 bytes"));
+        assertTrue(textCancel.contains("Passwords do not match."));
+        assertTrue(textCancel.contains("Administrator setup cancelled."));
+        assertFalse(userRepo.hasAnyAdmin());
+
+        // Back navigation ('b') during email entry also cancels without creating an admin
+        String backScript = String.join("\n", "valid_adm", "b") + "\n";
+        ByteArrayOutputStream outBack = new ByteArrayOutputStream();
+        K2639217_AdminSetup setupBack = new K2639217_AdminSetup(
+                new ByteArrayInputStream(backScript.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(outBack, true, StandardCharsets.UTF_8),
+                null, authService, true);
+        assertEquals(1, setupBack.run());
+        assertTrue(outBack.toString(StandardCharsets.UTF_8).contains("Administrator setup cancelled."));
+        assertFalse(userRepo.hasAnyAdmin());
+    }
+
+    private static Connection mockConnectionWithCatalogAndUrl(String catalog, String url) {
+        DatabaseMetaData meta = (DatabaseMetaData) Proxy.newProxyInstance(
+                DatabaseMetaData.class.getClassLoader(),
+                new Class<?>[]{DatabaseMetaData.class},
+                (p, m, a) -> "getURL".equals(m.getName()) ? url : null);
+        return (Connection) Proxy.newProxyInstance(
+                Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class},
+                (p, m, a) -> {
+                    if ("getCatalog".equals(m.getName())) {
+                        return catalog;
+                    }
+                    if ("getMetaData".equals(m.getName())) {
+                        return meta;
+                    }
+                    return null;
+                });
     }
 
     @Test
