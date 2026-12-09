@@ -208,11 +208,11 @@ class K2639217_CliAuthWorkflowTest {
         StubAuthService auth = new StubAuthService(session);
         StubCartService cart = new StubCartService(session);
 
-        // 1 -> Sign In as admin_cli -> invalid option 99 -> 5 (Order Management pending)
+        // 1 -> Sign In as admin_cli -> invalid option 99 -> 1 (Dashboard pending)
         // -> 7 (Change Password) -> 0 (Logout -> confirm y) -> 0 (Exit)
         String script = String.join("\n",
                 "1", "admin_cli", "Admin@1234",
-                "99", "5",
+                "99", "1",
                 "7", "Admin@1234", "NewAdmin@567", "NewAdmin@567", "y",
                 "0", "y",
                 "0") + "\n";
@@ -222,7 +222,7 @@ class K2639217_CliAuthWorkflowTest {
         assertTrue(output.contains("ADMINISTRATOR MENU"));
         assertTrue(output.contains("Signed in as: admin_cli (Admin ID: 10)"));
         assertTrue(output.contains("Please enter a number between 0 and 7."));
-        assertTrue(output.contains("Order Management will be connected in CLI05."));
+        assertTrue(output.contains("Administrator Dashboard will be connected"));
         assertTrue(output.contains("Password changed successfully."));
         assertTrue(output.contains("You have been logged out."));
         assertFalse(output.contains("Admin@1234"));

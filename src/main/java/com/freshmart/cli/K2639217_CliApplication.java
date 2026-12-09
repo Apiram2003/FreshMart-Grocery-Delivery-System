@@ -49,6 +49,8 @@ public class K2639217_CliApplication {
     private final K2639217_CliCartHandler cartHandler;
     private final K2639217_CliInvoiceHandler invoiceHandler;
     private final K2639217_CliCheckoutHandler checkoutHandler;
+    private final K2639217_CliCustomerOrderHandler customerOrderHandler;
+    private final K2639217_CliAdminOrderHandler adminOrderHandler;
 
     private final K2639217_SessionManager sessionManager;
     private final K2639217_AuthService authService;
@@ -118,6 +120,10 @@ public class K2639217_CliApplication {
                 input, formatter, out, invoiceService, sessionManager);
         this.checkoutHandler = new K2639217_CliCheckoutHandler(
                 input, formatter, out, orderService, cartService, authService, invoiceHandler, sessionManager);
+        this.customerOrderHandler = new K2639217_CliCustomerOrderHandler(
+                input, formatter, out, orderService, invoiceService, invoiceHandler, sessionManager);
+        this.adminOrderHandler = new K2639217_CliAdminOrderHandler(
+                input, formatter, out, orderService, invoiceService, invoiceHandler, sessionManager);
     }
 
     /**
@@ -174,6 +180,8 @@ public class K2639217_CliApplication {
                 : null;
         this.invoiceHandler = null;
         this.checkoutHandler = null;
+        this.customerOrderHandler = null;
+        this.adminOrderHandler = null;
     }
 
     public static void main(String[] args) {
@@ -279,7 +287,11 @@ public class K2639217_CliApplication {
                     }
                     break;
                 case 5:
-                    formatter.printInfo("Order Management will be connected in CLI05.");
+                    if (adminOrderHandler != null) {
+                        adminOrderHandler.runMenu();
+                    } else {
+                        formatter.printInfo("Order Management service is not configured.");
+                    }
                     break;
                 case 6:
                     if (inventoryHandler != null) {
@@ -350,7 +362,11 @@ public class K2639217_CliApplication {
                     }
                     break;
                 case 6:
-                    formatter.printInfo("Order History and Cancellation will be connected in CLI06.");
+                    if (customerOrderHandler != null) {
+                        customerOrderHandler.runMenu();
+                    } else {
+                        formatter.printInfo("Order History service is not configured.");
+                    }
                     break;
                 case 7:
                     if (invoiceHandler != null) {

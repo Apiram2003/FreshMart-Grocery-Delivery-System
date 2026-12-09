@@ -18,7 +18,8 @@ import java.util.Objects;
 
 /**
  * Terminal presentation handler for M07 Shopping Cart and M09 Billing Preview.
- * Reuses K2639217_CartService and K2639217_BillingResult without duplicating billing logic.
+ * Reuses K2639217_CartService and K2639217_BillingResult without duplicating
+ * billing logic.
  */
 public class K2639217_CliCartHandler {
 
@@ -38,10 +39,10 @@ public class K2639217_CliCartHandler {
     private final K2639217_SessionManager sessionManager;
 
     public K2639217_CliCartHandler(K2639217_CliInput input,
-                                   K2639217_CliFormatter formatter,
-                                   PrintStream out,
-                                   K2639217_CartService cartService,
-                                   K2639217_SessionManager sessionManager) {
+            K2639217_CliFormatter formatter,
+            PrintStream out,
+            K2639217_CartService cartService,
+            K2639217_SessionManager sessionManager) {
         this.input = Objects.requireNonNull(input, "CliInput must not be null.");
         this.formatter = Objects.requireNonNull(formatter, "CliFormatter must not be null.");
         this.out = Objects.requireNonNull(out, "PrintStream must not be null.");
@@ -133,11 +134,12 @@ public class K2639217_CliCartHandler {
                 String priceWarn = "";
                 if (item.isPriceChanged()) {
                     String prevStr = item.getPreviousUnitPrice() != null
-                            ? formatter.formatCurrency(item.getPreviousUnitPrice()) : "-";
+                            ? formatter.formatCurrency(item.getPreviousUnitPrice())
+                            : "-";
                     priceWarn = (item.isPriceAcknowledged() ? "Ack: " : "CHANGED: ")
                             + prevStr + " -> " + formatter.formatCurrency(item.getCurrentUnitPrice());
                 }
-                rows.add(new String[]{
+                rows.add(new String[] {
                         code,
                         name,
                         cat,
@@ -149,7 +151,8 @@ public class K2639217_CliCartHandler {
                 });
             }
             formatter.printTable(
-                    new String[]{"Code", "Product", "Category", "Qty", "Unit Price", "Line Total", "Availability", "Price Note"},
+                    new String[] { "Code", "Product", "Category", "Qty", "Unit Price", "Line Total", "Availability",
+                            "Price Note" },
                     rows,
                     "Cart is empty.");
             out.println("Total Distinct Items: " + cart.getDistinctProductCount()
@@ -173,7 +176,7 @@ public class K2639217_CliCartHandler {
             String minStatus = s.isMinimumOrderMet()
                     ? "Met"
                     : "Short " + formatter.formatCurrency(s.getMinimumOrderShortfall());
-            catRows.add(new String[]{
+            catRows.add(new String[] {
                     s.getCategoryName(),
                     formatter.formatCurrency(s.getProductSubtotal()),
                     formatter.formatCurrency(s.getMinimumOrderRequirement()) + " (" + minStatus + ")",
@@ -187,7 +190,8 @@ public class K2639217_CliCartHandler {
             });
         }
         formatter.printTable(
-                new String[]{"Category", "Subtotal", "Min Order", "Discount", "After Disc.", "Delivery", "Tax", "Cat. Payable"},
+                new String[] { "Category", "Subtotal", "Min Order", "Discount", "After Disc.", "Delivery", "Tax",
+                        "Cat. Payable" },
                 catRows,
                 "No categories in cart.");
 
@@ -285,7 +289,8 @@ public class K2639217_CliCartHandler {
             formatter.printSectionHeader("PRICE CHANGES REQUIRING ACKNOWLEDGEMENT");
             for (K2639217_CartItem item : unacked) {
                 BigDecimal prevUnit = item.getPreviousUnitPrice() != null
-                        ? item.getPreviousUnitPrice() : item.getCurrentUnitPrice();
+                        ? item.getPreviousUnitPrice()
+                        : item.getCurrentUnitPrice();
                 BigDecimal currUnit = item.getCurrentUnitPrice();
                 BigDecimal diffTotal = currUnit.subtract(prevUnit)
                         .multiply(BigDecimal.valueOf(item.getQuantity()))
@@ -312,7 +317,8 @@ public class K2639217_CliCartHandler {
 
     private CartExitAction proceedToCheckout() {
         if (sessionManager.isGuest()) {
-            formatter.printWarning("Authentication is required to proceed to checkout. Your guest cart will be preserved.");
+            formatter.printWarning(
+                    "Authentication is required to proceed to checkout. Your guest cart will be preserved.");
             out.println("[1] Sign In  [2] Create Account  [0] Back");
             int choice = input.readMenuChoice("Select an option [0-2]: ", 0, 2);
             if (choice == 1) {
@@ -338,7 +344,8 @@ public class K2639217_CliCartHandler {
                 return null;
             }
             if (cart.hasAvailabilityWarnings() || !cart.isReadyForFutureCheckout()) {
-                formatter.printError("Your cart contains unavailable items or stock issues. Resolve them before checkout.");
+                formatter.printError(
+                        "Your cart contains unavailable items or stock issues. Resolve them before checkout.");
                 return null;
             }
             if (billing == null || !billing.isCheckoutEligible()) {
@@ -364,7 +371,8 @@ public class K2639217_CliCartHandler {
     }
 
     private static String truncate(String text, int maxLen) {
-        if (text == null) return "-";
+        if (text == null)
+            return "-";
         return text.length() <= maxLen ? text : text.substring(0, maxLen - 3) + "...";
     }
 }
