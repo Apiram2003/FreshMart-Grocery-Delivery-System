@@ -2,6 +2,8 @@ package com.freshmart.cli;
 
 import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.model.K2639217_Administrator;
+import com.freshmart.model.K2639217_Customer;
 import com.freshmart.repository.K2639217_CartRepository;
 import com.freshmart.repository.K2639217_CategoryRepository;
 import com.freshmart.repository.K2639217_CustomerRepository;
@@ -36,8 +38,10 @@ import java.time.Clock;
  */
 public class K2639217_CliApplication {
 
+    private final PrintStream out;
     private final K2639217_CliInput input;
     private final K2639217_CliFormatter formatter;
+    private final K2639217_CliAuthHandler authHandler;
 
     private final K2639217_SessionManager sessionManager;
     private final K2639217_AuthService authService;
@@ -51,6 +55,7 @@ public class K2639217_CliApplication {
     private final K2639217_DashboardService dashboardService;
 
     public K2639217_CliApplication(InputStream in, PrintStream out, boolean allowSystemConsole) {
+        this.out = out;
         this.input = new K2639217_CliInput(in, out, allowSystemConsole);
         this.formatter = new K2639217_CliFormatter(out, false);
         this.sessionManager = K2639217_SessionManager.getInstance();
@@ -90,6 +95,33 @@ public class K2639217_CliApplication {
         this.dashboardService = new K2639217_DashboardService(
                 new K2639217_DashboardRepository(), categoryRepo, sessionManager,
                 Clock.system(K2639217_DashboardService.BUSINESS_ZONE), dbConn::getConnection);
+        this.authHandler = new K2639217_CliAuthHandler(
+                input, formatter, out, authService, cartService, sessionManager);
+    }
+
+    /**
+     * Package-private constructor for isolated CLI workflow testing with injected services.
+     */
+    K2639217_CliApplication(InputStream in,
+                            PrintStream out,
+                            K2639217_SessionManager sessionManager,
+                            K2639217_AuthService authService,
+                            K2639217_CartService cartService) {
+        this.out = out;
+        this.input = new K2639217_CliInput(in, out, false);
+        this.formatter = new K2639217_CliFormatter(out, false);
+        this.sessionManager = sessionManager;
+        this.authService = authService;
+        this.productService = null;
+        this.categoryService = null;
+        this.inventoryService = null;
+        this.billingService = null;
+        this.cartService = cartService;
+        this.orderService = null;
+        this.invoiceService = null;
+        this.dashboardService = null;
+        this.authHandler = new K2639217_CliAuthHandler(
+                input, formatter, out, authService, cartService, sessionManager);
     }
 
     public static void main(String[] args) {
@@ -107,16 +139,20 @@ public class K2639217_CliApplication {
                 int choice = input.readMenuChoice("Select an option [0-3]: ", 0, 3);
                 switch (choice) {
                     case 1:
-                        formatter.printInfo("Sign In workflow will be connected in CLI02.");
+                        if (authHandler.signIn()) {
+                            routeAuthenticatedSession();
+                        }
                         break;
                     case 2:
-                        formatter.printInfo("Customer Registration workflow will be connected in CLI02.");
+                        authHandler.registerCustomer();
                         break;
                     case 3:
-                        formatter.printInfo("Guest mode workflow will be connected in CLI02.");
+                        authService.startGuestSession();
+                        runGuestMenu();
                         break;
                     case 0:
-                        sessionManager.logout();
+                        cartService.clearGuestCart();
+                        authService.logout();
                         formatter.printSuccess("Thank you for using FreshMart Grocery Delivery System. Goodbye!");
                         running = false;
                         break;
@@ -125,8 +161,186 @@ public class K2639217_CliApplication {
                         break;
                 }
             } catch (K2639217_CliInput.EndOfInputException ex) {
+                cartService.clearGuestCart();
+                authService.logout();
                 formatter.printWarning("Input stream ended. Exiting FreshMart CLI.");
                 running = false;
+            }
+        }
+    }
+
+    private void routeAuthenticatedSession() {
+        if (sessionManager.isAdministrator()) {
+            runAdministratorMenu();
+        } else if (sessionManager.isCustomer()) {
+            runCustomerMenu();
+        } else {
+            formatter.printError("Authenticated session is invalid.");
+        }
+    }
+
+    private void runAdministratorMenu() {
+        while (sessionManager.isAdministrator()) {
+            K2639217_Administrator admin = sessionManager.getCurrentAdministrator();
+            String adminName = admin != null && admin.getUsername() != null
+                    ? admin.getUsername()
+                    : sessionManager.getActorIdentifier();
+            out.println();
+            out.println("========================================");
+            out.println("          ADMINISTRATOR MENU");
+            out.println("========================================");
+            out.println("Signed in as: " + adminName + " (Admin ID: " + sessionManager.getUserId() + ")");
+            out.println("[1] Dashboard");
+            out.println("[2] Product Management");
+            out.println("[3] Category Management");
+            out.println("[4] Inventory Management");
+            out.println("[5] Order Management");
+            out.println("[6] Stock Movement History");
+            out.println("[7] Change Password");
+            out.println("[0] Logout");
+            out.println("========================================");
+
+            int choice = input.readMenuChoice("Select an option [0-7]: ", 0, 7);
+            switch (choice) {
+                case 1:
+                    formatter.printInfo("Administrator Dashboard will be connected in CLI06.");
+                    break;
+                case 2:
+                    formatter.printInfo("Product Management will be connected in CLI03.");
+                    break;
+                case 3:
+                    formatter.printInfo("Category Management will be connected in CLI03.");
+                    break;
+                case 4:
+                    formatter.printInfo("Inventory Management will be connected in CLI03.");
+                    break;
+                case 5:
+                    formatter.printInfo("Order Management will be connected in CLI05.");
+                    break;
+                case 6:
+                    formatter.printInfo("Stock Movement History will be connected in CLI03.");
+                    break;
+                case 7:
+                    authHandler.changePassword();
+                    break;
+                case 0:
+                    if (input.readConfirmation("Are you sure you want to logout?")) {
+                        authService.logout();
+                        formatter.printSuccess("You have been logged out.");
+                        return;
+                    }
+                    break;
+                default:
+                    formatter.printError("Unsupported option.");
+                    break;
+            }
+        }
+    }
+
+    private void runCustomerMenu() {
+        while (sessionManager.isCustomer()) {
+            K2639217_Customer customer = sessionManager.getCurrentCustomer();
+            String customerName = customer != null && customer.getFullName() != null
+                    ? customer.getFullName()
+                    : sessionManager.getActorIdentifier();
+            out.println();
+            out.println("========================================");
+            out.println("              CUSTOMER MENU");
+            out.println("========================================");
+            out.println("Signed in as: " + customerName + " (Customer ID: " + sessionManager.getCustomerId() + ")");
+            out.println("[1] Dashboard");
+            out.println("[2] Browse Products");
+            out.println("[3] Search Products");
+            out.println("[4] Shopping Cart");
+            out.println("[5] Checkout");
+            out.println("[6] My Orders");
+            out.println("[7] View Invoice");
+            out.println("[8] My Profile");
+            out.println("[9] Change Password");
+            out.println("[0] Logout");
+            out.println("========================================");
+
+            int choice = input.readMenuChoice("Select an option [0-9]: ", 0, 9);
+            switch (choice) {
+                case 1:
+                    formatter.printInfo("Customer Dashboard will be connected in CLI06.");
+                    break;
+                case 2:
+                case 3:
+                case 4:
+                    formatter.printInfo("Product Browsing, Search, and Shopping Cart will be connected in CLI04.");
+                    break;
+                case 5:
+                case 6:
+                case 7:
+                    formatter.printInfo("Checkout, Orders, and Invoice viewing will be connected in CLI05.");
+                    break;
+                case 8:
+                    authHandler.manageCustomerProfile();
+                    break;
+                case 9:
+                    authHandler.changePassword();
+                    break;
+                case 0:
+                    if (input.readConfirmation("Are you sure you want to logout?")) {
+                        authService.logout();
+                        formatter.printSuccess("You have been logged out.");
+                        return;
+                    }
+                    break;
+                default:
+                    formatter.printError("Unsupported option.");
+                    break;
+            }
+        }
+    }
+
+    private void runGuestMenu() {
+        boolean inGuestMenu = true;
+        while (inGuestMenu && sessionManager.isGuest()) {
+            out.println();
+            out.println("========================================");
+            out.println("               GUEST MENU");
+            out.println("========================================");
+            out.println("[1] Dashboard");
+            out.println("[2] Browse Products");
+            out.println("[3] Search Products");
+            out.println("[4] Shopping Cart");
+            out.println("[5] Sign In");
+            out.println("[6] Create Account");
+            out.println("[0] Exit Guest Mode");
+            out.println("========================================");
+
+            int choice = input.readMenuChoice("Select an option [0-6]: ", 0, 6);
+            switch (choice) {
+                case 1:
+                    formatter.printInfo("Guest Dashboard will be connected in CLI06.");
+                    break;
+                case 2:
+                case 3:
+                case 4:
+                    formatter.printInfo("Product Browsing, Search, and Guest Cart will be connected in CLI04.");
+                    break;
+                case 5:
+                    if (authHandler.signIn()) {
+                        inGuestMenu = false;
+                        routeAuthenticatedSession();
+                    }
+                    break;
+                case 6:
+                    authHandler.registerCustomer();
+                    break;
+                case 0:
+                    if (input.readConfirmation("Exit guest mode? Any temporary guest cart items will be cleared.")) {
+                        cartService.clearGuestCart();
+                        authService.logout();
+                        formatter.printInfo("Exited guest mode.");
+                        inGuestMenu = false;
+                    }
+                    break;
+                default:
+                    formatter.printError("Unsupported option.");
+                    break;
             }
         }
     }

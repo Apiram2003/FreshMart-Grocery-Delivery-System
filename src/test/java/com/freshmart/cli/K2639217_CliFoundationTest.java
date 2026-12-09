@@ -87,7 +87,7 @@ class K2639217_CliFoundationTest {
 
         ByteArrayOutputStream appOut = new ByteArrayOutputStream();
         K2639217_CliApplication app = new K2639217_CliApplication(
-                new ByteArrayInputStream("9\n1\n0\n".getBytes(StandardCharsets.UTF_8)),
+                new ByteArrayInputStream("9\n1\nb\n0\n".getBytes(StandardCharsets.UTF_8)),
                 new PrintStream(appOut, true, StandardCharsets.UTF_8),
                 false
         );

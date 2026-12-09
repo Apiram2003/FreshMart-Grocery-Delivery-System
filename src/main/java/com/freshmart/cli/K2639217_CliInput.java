@@ -186,7 +186,10 @@ public class K2639217_CliInput {
                 java.util.Arrays.fill(chars, '\0');
                 return value;
             }
-            out.println("[INFO] Masked password input unavailable in this terminal; input will be visible.");
+            out.println("[WARNING] Masked password input is unavailable in this terminal; your input will be visible.");
+            if (!readConfirmation("Continue with visible password input?")) {
+                throw new BackNavigationException();
+            }
         }
         return readRawLine(prompt);
     }
