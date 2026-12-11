@@ -12,19 +12,34 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
- * Category-based billing strategy implementing confirmed assignment rules
+ * Cart-level billing strategy orchestrator (M05/M09) implementing confirmed assignment rules
  * and provisional multi-category billing assumptions using BigDecimal (HALF_UP).
- * Reads all rates, minimum orders, and delivery fees dynamically from Category data.
+ * Groups cart items by category, evaluates overall discount eligibility (> LKR 10,000),
+ * and delegates per-category calculation to {@link K2639217_CategoryStrategyRegistry}.
  */
 public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingStrategy {
 
     public static final BigDecimal DISCOUNT_ELIGIBILITY_THRESHOLD = new BigDecimal("10000.00");
-    private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     private static final BigDecimal MAX_DECIMAL_12_2 = new BigDecimal("9999999999.99");
     private static final BigDecimal MAX_DECIMAL_14_2 = new BigDecimal("999999999999.99");
+
+    private final K2639217_CategoryStrategyRegistry strategyRegistry;
+
+    public K2639217_CategoryBasedBillingStrategy() {
+        this(K2639217_CategoryStrategyRegistry.createDefault());
+    }
+
+    public K2639217_CategoryBasedBillingStrategy(K2639217_CategoryStrategyRegistry strategyRegistry) {
+        this.strategyRegistry = Objects.requireNonNull(strategyRegistry, "Category strategy registry must not be null.");
+    }
+
+    public K2639217_CategoryStrategyRegistry getStrategyRegistry() {
+        return strategyRegistry;
+    }
 
     private static final class CategoryBucket {
         final K2639217_Category category;
@@ -69,7 +84,7 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
             K2639217_Category category = (categoryRulesById != null && categoryRulesById.containsKey(rawCategory.getId()))
                     ? categoryRulesById.get(rawCategory.getId())
                     : rawCategory;
-            validateCategoryRules(category);
+            K2639217_AbstractCategoryBillingStrategy.validateCategoryRules(category);
 
             // Cart-state validations (preserve items for preview, mark checkout ineligible)
             if (!product.isActive()) {
@@ -114,62 +129,21 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
         BigDecimal finalPayableAmount = ZERO;
 
         for (CategoryBucket bucket : buckets.values()) {
-            K2639217_Category cat = bucket.category;
-            BigDecimal catSubtotal = bucket.productSubtotal;
-            BigDecimal minOrder = cat.getMinimumOrderValue().setScale(2, RoundingMode.HALF_UP);
-            boolean minMet = catSubtotal.compareTo(minOrder) >= 0;
-            BigDecimal shortfall = minMet ? ZERO : minOrder.subtract(catSubtotal).setScale(2, RoundingMode.HALF_UP);
+            K2639217_CategoryBillingStrategy categoryStrategy = strategyRegistry.getStrategy(bucket.category);
+            K2639217_CategoryBillingSummary summary = categoryStrategy.calculateCategory(
+                    bucket.category,
+                    bucket.productSubtotal,
+                    discountEligible,
+                    validationErrors
+            );
+            validateCategorySummaryContract(bucket, summary);
+            summaries.add(summary);
 
-            if (!minMet) {
-                validationErrors.add(cat.getCategoryName()
-                        + " minimum order of LKR " + minOrder.toPlainString()
-                        + " not met (current: LKR " + catSubtotal.toPlainString()
-                        + ", additional required: LKR " + shortfall.toPlainString() + ").");
-            }
-
-            BigDecimal discountRate = cat.getDiscountPercentage().setScale(2, RoundingMode.HALF_UP);
-            BigDecimal discountAmount = discountEligible
-                    ? catSubtotal.multiply(discountRate).divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP)
-                    : ZERO;
-
-            BigDecimal discountedCatSubtotal = catSubtotal.subtract(discountAmount)
-                    .setScale(2, RoundingMode.HALF_UP);
-
-            BigDecimal deliveryFee = cat.getDeliveryFee().setScale(2, RoundingMode.HALF_UP);
-            BigDecimal taxableAmount = discountedCatSubtotal;
-            BigDecimal taxRate = cat.getTaxPercentage().setScale(2, RoundingMode.HALF_UP);
-            BigDecimal taxAmount = taxableAmount.multiply(taxRate)
-                    .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP);
-
-            BigDecimal categoryPayable = discountedCatSubtotal
-                    .add(deliveryFee)
-                    .add(taxAmount)
-                    .setScale(2, RoundingMode.HALF_UP);
-            validateDecimalBounds(categoryPayable, "Category payable amount");
-
-            summaries.add(new K2639217_CategoryBillingSummary(
-                    cat.getId(),
-                    cat.getCodePrefix(),
-                    cat.getCategoryName(),
-                    catSubtotal,
-                    minOrder,
-                    minMet,
-                    shortfall,
-                    discountRate,
-                    discountAmount,
-                    discountedCatSubtotal,
-                    deliveryFee,
-                    taxRate,
-                    taxableAmount,
-                    taxAmount,
-                    categoryPayable
-            ));
-
-            totalDiscount = totalDiscount.add(discountAmount).setScale(2, RoundingMode.HALF_UP);
-            totalDiscountedSubtotal = totalDiscountedSubtotal.add(discountedCatSubtotal).setScale(2, RoundingMode.HALF_UP);
-            totalDeliveryFee = totalDeliveryFee.add(deliveryFee).setScale(2, RoundingMode.HALF_UP);
-            totalTax = totalTax.add(taxAmount).setScale(2, RoundingMode.HALF_UP);
-            finalPayableAmount = finalPayableAmount.add(categoryPayable).setScale(2, RoundingMode.HALF_UP);
+            totalDiscount = totalDiscount.add(summary.getDiscountAmount()).setScale(2, RoundingMode.HALF_UP);
+            totalDiscountedSubtotal = totalDiscountedSubtotal.add(summary.getDiscountedProductSubtotal()).setScale(2, RoundingMode.HALF_UP);
+            totalDeliveryFee = totalDeliveryFee.add(summary.getDeliveryFee()).setScale(2, RoundingMode.HALF_UP);
+            totalTax = totalTax.add(summary.getTaxAmount()).setScale(2, RoundingMode.HALF_UP);
+            finalPayableAmount = finalPayableAmount.add(summary.getCategoryPayableAmount()).setScale(2, RoundingMode.HALF_UP);
             validateDecimalBounds(finalPayableAmount, MAX_DECIMAL_14_2, "Final payable amount", "DECIMAL(14,2)");
         }
 
@@ -189,31 +163,34 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
         );
     }
 
-    private void validateCategoryRules(K2639217_Category category) {
-        if (category.getMinimumOrderValue() == null
-                || category.getMinimumOrderValue().compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("Category minimum order value cannot be negative: "
-                    + category.getCategoryName());
+    private void validateCategorySummaryContract(CategoryBucket bucket, K2639217_CategoryBillingSummary summary) {
+        if (summary == null) {
+            throw new IllegalStateException("Category billing strategy returned null summary for "
+                    + bucket.category.getCategoryName() + ".");
         }
-        if (category.getDeliveryFee() == null
-                || category.getDeliveryFee().compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("Category delivery fee cannot be negative: "
-                    + category.getCategoryName());
+        if (summary.getCategoryId() != bucket.category.getId()) {
+            throw new IllegalStateException("Category summary ID mismatch for "
+                    + bucket.category.getCategoryName() + ".");
         }
-        if (category.getDiscountPercentage() == null
-                || category.getDiscountPercentage().compareTo(BigDecimal.ZERO) < 0
-                || category.getDiscountPercentage().compareTo(ONE_HUNDRED) > 0) {
-            throw new IllegalArgumentException("Category discount percentage must be between 0 and 100: "
-                    + category.getCategoryName());
+        if (summary.getProductSubtotal().compareTo(bucket.productSubtotal) != 0) {
+            throw new IllegalStateException("Category summary subtotal mismatch for "
+                    + bucket.category.getCategoryName() + ".");
         }
-        if (category.getTaxPercentage() == null
-                || category.getTaxPercentage().compareTo(BigDecimal.ZERO) < 0
-                || category.getTaxPercentage().compareTo(ONE_HUNDRED) > 0) {
-            throw new IllegalArgumentException("Category tax percentage must be between 0 and 100: "
-                    + category.getCategoryName());
+        if (summary.getDiscountAmount().compareTo(BigDecimal.ZERO) < 0
+                || summary.getDeliveryFee().compareTo(BigDecimal.ZERO) < 0
+                || summary.getTaxAmount().compareTo(BigDecimal.ZERO) < 0
+                || summary.getCategoryPayableAmount().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalStateException("Category billing summary contains negative monetary values for "
+                    + bucket.category.getCategoryName() + ".");
         }
-        validateDecimalBounds(category.getMinimumOrderValue(), "Category minimum order");
-        validateDecimalBounds(category.getDeliveryFee(), "Category delivery fee");
+        BigDecimal expectedPayable = summary.getDiscountedProductSubtotal()
+                .add(summary.getDeliveryFee())
+                .add(summary.getTaxAmount())
+                .setScale(2, RoundingMode.HALF_UP);
+        if (summary.getCategoryPayableAmount().compareTo(expectedPayable) != 0) {
+            throw new IllegalStateException("Category summary payable total is inconsistent for "
+                    + bucket.category.getCategoryName() + ".");
+        }
     }
 
     private void validateDecimalBounds(BigDecimal value, String label) {
