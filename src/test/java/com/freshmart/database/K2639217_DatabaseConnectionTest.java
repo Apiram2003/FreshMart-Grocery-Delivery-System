@@ -45,7 +45,7 @@ public class K2639217_DatabaseConnectionTest {
         try (Statement stmt = testConnection.createStatement();
              ResultSet rs = stmt.executeQuery("SELECT DATABASE()")) {
             assertTrue(rs.next());
-            assertEquals("freshmart_db", rs.getString(1));
+            assertEquals(connectionFactory.getExpectedDatabaseName(), rs.getString(1));
         }
     }
 

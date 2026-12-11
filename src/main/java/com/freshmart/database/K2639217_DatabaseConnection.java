@@ -47,6 +47,23 @@ public class K2639217_DatabaseConnection {
     }
 
     /**
+     * Extracts the configured database name from the JDBC URL.
+     */
+    public String getExpectedDatabaseName() {
+        String url = config.getUrl();
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        int slashIdx = url.lastIndexOf('/');
+        if (slashIdx < 0 || slashIdx == url.length() - 1) {
+            return null;
+        }
+        String tail = url.substring(slashIdx + 1);
+        int queryIdx = tail.indexOf('?');
+        return queryIdx >= 0 ? tail.substring(0, queryIdx) : tail;
+    }
+
+    /**
      * Opens and returns a new JDBC connection to the database.
      * <p>
      * The method configures the session SQL mode to include

@@ -18,36 +18,58 @@ public class K2639217_DatabaseConfigTest {
     @Test
     @DisplayName("DB-TC01: Configuration loading")
     public void testConfigurationLoading() {
-        config.load();
-        assertTrue(config.isLoaded());
-        assertNotNull(config.getUrl());
-        assertNotNull(config.getUsername());
-        assertNotNull(config.getPassword());
-        assertTrue(config.getUrl().contains("freshmart_db"));
+        String previous = java.lang.System.getProperty("freshmart.db.config");
+        try {
+            java.lang.System.clearProperty("freshmart.db.config");
+            config.load();
+            assertTrue(config.isLoaded());
+            assertNotNull(config.getUrl());
+            assertNotNull(config.getUsername());
+            assertNotNull(config.getPassword());
+            assertTrue(config.getUrl().contains("freshmart_db"));
+        } finally {
+            restoreConfigProperty(previous);
+        }
     }
 
     @Test
     @DisplayName("DB-TC02: Missing configuration handling")
     public void testMissingConfiguration() {
-        java.lang.System.setProperty("freshmart.db.config", "config/nonexistent_file.properties");
-        K2639217_DatabaseConfig missingConfig = new K2639217_DatabaseConfig();
+        String previous = java.lang.System.getProperty("freshmart.db.config");
         boolean exceptionThrown = false;
         try {
-            missingConfig.load();
-        } catch (java.lang.IllegalStateException e) {
-            exceptionThrown = true;
+            java.lang.System.setProperty("freshmart.db.config", "config/nonexistent_file.properties");
+            K2639217_DatabaseConfig missingConfig = new K2639217_DatabaseConfig();
+            try {
+                missingConfig.load();
+            } catch (java.lang.IllegalStateException e) {
+                exceptionThrown = true;
+            }
+        } finally {
+            restoreConfigProperty(previous);
         }
-        java.lang.System.clearProperty("freshmart.db.config");
         assertTrue(exceptionThrown);
     }
 
     @Test
     @DisplayName("DB-TC03: Configuration path override")
     public void testConfigurationPathOverride() {
-        java.lang.System.setProperty("freshmart.db.config", "config/database.properties");
-        config.load();
-        assertTrue(config.isLoaded());
-        java.lang.System.clearProperty("freshmart.db.config");
+        String previous = java.lang.System.getProperty("freshmart.db.config");
+        try {
+            java.lang.System.setProperty("freshmart.db.config", "config/database.properties");
+            config.load();
+            assertTrue(config.isLoaded());
+        } finally {
+            restoreConfigProperty(previous);
+        }
+    }
+
+    private static void restoreConfigProperty(String previous) {
+        if (previous == null) {
+            java.lang.System.clearProperty("freshmart.db.config");
+        } else {
+            java.lang.System.setProperty("freshmart.db.config", previous);
+        }
     }
 
     @Test
@@ -57,7 +79,7 @@ public class K2639217_DatabaseConfigTest {
         String url = config.getUrl();
         assertNotNull(url);
         assertFalse(url.isEmpty());
-        assertTrue(url.contains("freshmart_db"));
+        assertTrue(url.startsWith("jdbc:mariadb://") && url.contains("freshmart_"));
         String username = config.getUsername();
         assertNotNull(username);
         assertFalse(username.isEmpty());

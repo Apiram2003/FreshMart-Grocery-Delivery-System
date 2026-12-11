@@ -46,11 +46,12 @@ class K2639217_SchemaCompatibilityTest {
         map.put("order_status_history", List.of("id", "order_id", "from_status", "to_status", "changed_by", "notes", "create_ts"));
         map.put("stock_movements", List.of("id", "product_id", "type", "quantity", "previous_quantity", "new_quantity", "reason", "related_order_id", "responsible_user_id", "responsible_user"));
         map.put("payments", List.of("id", "order_id", "amount", "method", "paid_at", "confirmed_by", "notes"));
+        map.put("customer_notifications", List.of("id", "customer_id", "order_id", "order_code", "previous_status", "new_status", "transition_key", "message", "is_read", "read_ts", "create_ts"));
         return map;
     }
 
     @Test
-    @DisplayName("database/01_schema.sql defines all 15 tables and application-required columns safely")
+    @DisplayName("database/01_schema.sql defines all 16 tables and application-required columns safely")
     void testInstallationSchemaMatchesRepositoryRequirements() throws IOException {
         String sql = Files.readString(Path.of("database", "01_schema.sql"), StandardCharsets.UTF_8);
 
@@ -74,6 +75,13 @@ class K2639217_SchemaCompatibilityTest {
         assertNotNull(historyBlock);
         assertTrue(historyBlock.contains("from_status") && historyBlock.contains("DEFAULT NULL"),
                 "order_status_history.from_status must allow NULL for initial CONFIRMED status entry");
+
+        String notifBlock = extractCreateTableBlock(sql, "customer_notifications");
+        assertNotNull(notifBlock);
+        assertTrue(notifBlock.contains("transition_key VARCHAR(64) NOT NULL"),
+                "customer_notifications.transition_key must be NOT NULL for deduplication");
+        assertTrue(notifBlock.contains("uq_notif_order_transition (order_id, transition_key)"),
+                "customer_notifications must enforce unique (order_id, transition_key)");
     }
 
     @Test

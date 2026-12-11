@@ -16,6 +16,7 @@ import com.freshmart.model.K2639217_OrderCancellation;
 import com.freshmart.model.K2639217_OrderCategorySummary;
 import com.freshmart.model.K2639217_OrderItem;
 import com.freshmart.model.K2639217_OrderStatus;
+import com.freshmart.model.K2639217_OrderStatusEvent;
 import com.freshmart.model.K2639217_Payment;
 import com.freshmart.model.K2639217_PaymentStatus;
 import com.freshmart.model.K2639217_Product;
@@ -25,6 +26,7 @@ import com.freshmart.repository.K2639217_CategoryRepository;
 import com.freshmart.repository.K2639217_CustomerRepository;
 import com.freshmart.repository.K2639217_DeliveryTimeSlotRepository;
 import com.freshmart.repository.K2639217_InvoiceRepository;
+import com.freshmart.repository.K2639217_NotificationRepository;
 import com.freshmart.repository.K2639217_OrderRepository;
 import com.freshmart.repository.K2639217_PaymentRepository;
 import com.freshmart.repository.K2639217_ProductRepository;
@@ -101,6 +103,7 @@ public class K2639217_OrderService {
     private final K2639217_SessionManager sessionManager;
     private final Clock clock;
     private final ConnectionSupplier connectionSupplier;
+    private final K2639217_OrderStatusSubject statusSubject;
 
     @FunctionalInterface
     public interface ConnectionSupplier {
@@ -266,6 +269,25 @@ public class K2639217_OrderService {
                                  K2639217_SessionManager sessionManager,
                                  Clock clock,
                                  ConnectionSupplier connectionSupplier) {
+        this(orderRepository, invoiceRepository, paymentRepository, cartRepository, productRepository,
+                categoryRepository, slotRepository, customerRepository, movementRepository,
+                billingService, sessionManager, clock, connectionSupplier, createDefaultStatusSubject());
+    }
+
+    public K2639217_OrderService(K2639217_OrderRepository orderRepository,
+                                 K2639217_InvoiceRepository invoiceRepository,
+                                 K2639217_PaymentRepository paymentRepository,
+                                 K2639217_CartRepository cartRepository,
+                                 K2639217_ProductRepository productRepository,
+                                 K2639217_CategoryRepository categoryRepository,
+                                 K2639217_DeliveryTimeSlotRepository slotRepository,
+                                 K2639217_CustomerRepository customerRepository,
+                                 K2639217_StockMovementRepository movementRepository,
+                                 K2639217_BillingService billingService,
+                                 K2639217_SessionManager sessionManager,
+                                 Clock clock,
+                                 ConnectionSupplier connectionSupplier,
+                                 K2639217_OrderStatusSubject statusSubject) {
         this.orderRepository = Objects.requireNonNull(orderRepository);
         this.invoiceRepository = Objects.requireNonNull(invoiceRepository);
         this.paymentRepository = Objects.requireNonNull(paymentRepository);
@@ -279,6 +301,38 @@ public class K2639217_OrderService {
         this.sessionManager = Objects.requireNonNull(sessionManager);
         this.clock = Objects.requireNonNull(clock);
         this.connectionSupplier = Objects.requireNonNull(connectionSupplier);
+        this.statusSubject = Objects.requireNonNull(statusSubject);
+    }
+
+    private static K2639217_OrderStatusSubject createDefaultStatusSubject() {
+        K2639217_OrderStatusPublisher publisher = new K2639217_OrderStatusPublisher();
+        publisher.registerObserver(new K2639217_CustomerNotificationObserver(new K2639217_NotificationRepository()));
+        return publisher;
+    }
+
+    public void registerStatusObserver(K2639217_OrderStatusObserver observer) {
+        statusSubject.registerObserver(observer);
+    }
+
+    public void removeStatusObserver(K2639217_OrderStatusObserver observer) {
+        statusSubject.removeObserver(observer);
+    }
+
+    private void notifyOrderStatusChanged(Connection connection,
+                                          K2639217_Order order,
+                                          K2639217_OrderStatus previousStatus,
+                                          K2639217_OrderStatus newStatus,
+                                          String changedBy) throws SQLException {
+        K2639217_OrderStatusEvent event = new K2639217_OrderStatusEvent(
+                order.getOrderId(),
+                order.getOrderCode(),
+                order.getCustomerId(),
+                previousStatus,
+                newStatus,
+                changedBy,
+                LocalDateTime.now(clock)
+        );
+        statusSubject.notifyObservers(connection, event);
     }
 
     public List<K2639217_DeliveryTimeSlot> getActiveDeliveryTimeSlots() throws SQLException {
@@ -568,7 +622,7 @@ public class K2639217_OrderService {
             movementRepository.insertMovement(connection, movement);
         }
 
-        // 17. Insert initial order status history
+        // 17. Insert initial order status history and notify status observers
         orderRepository.insertOrderStatusHistory(
                 connection,
                 order.getOrderId(),
@@ -577,6 +631,7 @@ public class K2639217_OrderService {
                 customer.getEmail(),
                 "Order placed (Cash on Delivery)"
         );
+        notifyOrderStatusChanged(connection, order, null, K2639217_OrderStatus.CONFIRMED, customer.getEmail());
 
         // 18. Create invoice record
         K2639217_Invoice invoice = new K2639217_Invoice();
@@ -818,6 +873,7 @@ public class K2639217_OrderService {
         }
 
         orderRepository.insertOrderStatusHistory(connection, orderId, current, targetStatus, adminActor, notes);
+        notifyOrderStatusChanged(connection, order, current, targetStatus, adminActor);
         return orderRepository.findById(connection, orderId);
     }
 
@@ -937,6 +993,7 @@ public class K2639217_OrderService {
         }
         orderRepository.insertOrderStatusHistory(
                 connection, orderId, prevStatus, K2639217_OrderStatus.CANCELLED, actorLabel, historyNote);
+        notifyOrderStatusChanged(connection, order, prevStatus, K2639217_OrderStatus.CANCELLED, actorLabel);
 
         return orderRepository.findById(connection, orderId);
     }

@@ -10,6 +10,7 @@ import com.freshmart.repository.K2639217_CustomerRepository;
 import com.freshmart.repository.K2639217_DashboardRepository;
 import com.freshmart.repository.K2639217_DeliveryTimeSlotRepository;
 import com.freshmart.repository.K2639217_InvoiceRepository;
+import com.freshmart.repository.K2639217_NotificationRepository;
 import com.freshmart.repository.K2639217_OrderRepository;
 import com.freshmart.repository.K2639217_PaymentRepository;
 import com.freshmart.repository.K2639217_ProductRepository;
@@ -23,12 +24,14 @@ import com.freshmart.service.K2639217_CategoryService;
 import com.freshmart.service.K2639217_DashboardService;
 import com.freshmart.service.K2639217_InventoryService;
 import com.freshmart.service.K2639217_InvoiceService;
+import com.freshmart.service.K2639217_NotificationService;
 import com.freshmart.service.K2639217_OrderService;
 import com.freshmart.service.K2639217_ProductService;
 import com.freshmart.session.K2639217_SessionManager;
 
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.sql.SQLException;
 import java.time.Clock;
 
 /**
@@ -52,6 +55,7 @@ public class K2639217_CliApplication {
     private final K2639217_CliCustomerOrderHandler customerOrderHandler;
     private final K2639217_CliAdminOrderHandler adminOrderHandler;
     private final K2639217_CliDashboardHandler dashboardHandler;
+    private final K2639217_CliNotificationHandler notificationHandler;
 
     private final K2639217_SessionManager sessionManager;
     private final K2639217_AuthService authService;
@@ -63,6 +67,7 @@ public class K2639217_CliApplication {
     private final K2639217_OrderService orderService;
     private final K2639217_InvoiceService invoiceService;
     private final K2639217_DashboardService dashboardService;
+    private final K2639217_NotificationService notificationService;
 
     public K2639217_CliApplication(InputStream in, PrintStream out, boolean allowSystemConsole) {
         this.out = out;
@@ -105,6 +110,8 @@ public class K2639217_CliApplication {
         this.dashboardService = new K2639217_DashboardService(
                 new K2639217_DashboardRepository(), categoryRepo, sessionManager,
                 Clock.system(K2639217_DashboardService.BUSINESS_ZONE), dbConn::getConnection);
+        this.notificationService = new K2639217_NotificationService(
+                new K2639217_NotificationRepository(), sessionManager, dbConn::getConnection);
         this.authHandler = new K2639217_CliAuthHandler(
                 input, formatter, out, authService, cartService, sessionManager);
         this.productHandler = new K2639217_CliProductHandler(
@@ -127,6 +134,8 @@ public class K2639217_CliApplication {
                 input, formatter, out, orderService, invoiceService, invoiceHandler, sessionManager);
         this.dashboardHandler = new K2639217_CliDashboardHandler(
                 input, formatter, out, dashboardService, cartService, sessionManager);
+        this.notificationHandler = new K2639217_CliNotificationHandler(
+                input, formatter, out, notificationService, sessionManager);
     }
 
     /**
@@ -164,6 +173,7 @@ public class K2639217_CliApplication {
         this.orderService = null;
         this.invoiceService = null;
         this.dashboardService = null;
+        this.notificationService = null;
         this.authHandler = new K2639217_CliAuthHandler(
                 input, formatter, out, authService, cartService, sessionManager);
         this.productHandler = productService != null && categoryService != null
@@ -186,6 +196,7 @@ public class K2639217_CliApplication {
         this.customerOrderHandler = null;
         this.adminOrderHandler = null;
         this.dashboardHandler = null;
+        this.notificationHandler = null;
     }
 
     public static void main(String[] args) {
@@ -352,10 +363,11 @@ public class K2639217_CliApplication {
             out.println("[7] View Invoice");
             out.println("[8] My Profile");
             out.println("[9] Change Password");
+            out.println("[10] My Notifications (" + getSafeUnreadCountLabel() + ")");
             out.println("[0] Logout");
             out.println("========================================");
 
-            int choice = input.readMenuChoice("Select an option [0-9]: ", 0, 9);
+            int choice = input.readMenuChoice("Select an option [0-10]: ", 0, 10);
             switch (choice) {
                 case 1:
                     if (dashboardHandler != null) {
@@ -408,6 +420,13 @@ public class K2639217_CliApplication {
                 case 9:
                     authHandler.changePassword();
                     break;
+                case 10:
+                    if (notificationHandler != null) {
+                        notificationHandler.runMenu();
+                    } else {
+                        formatter.printInfo("Notification service is not configured.");
+                    }
+                    break;
                 case 0:
                     if (input.readConfirmation("Are you sure you want to logout?")) {
                         authService.logout();
@@ -419,6 +438,17 @@ public class K2639217_CliApplication {
                     formatter.printError("Unsupported option.");
                     break;
             }
+        }
+    }
+
+    private String getSafeUnreadCountLabel() {
+        if (notificationService == null) {
+            return "0 Unread";
+        }
+        try {
+            return notificationService.getUnreadCount() + " Unread";
+        } catch (SQLException | RuntimeException ex) {
+            return "0 Unread";
         }
     }
 

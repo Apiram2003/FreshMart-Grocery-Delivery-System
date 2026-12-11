@@ -78,13 +78,17 @@ public class K2639217_DatabaseHealthCheck {
                     }
                 }
 
-                // Query 2: Current database name
+                // Query 2: Current database name matches configured database
                 try (ResultSet rs = stmt.executeQuery("SELECT DATABASE()")) {
                     if (!rs.next()) {
                         return false;
                     }
                     String databaseName = rs.getString(1);
-                    if (!"freshmart_db".equals(databaseName)) {
+                    String expectedDatabaseName = connectionFactory.getExpectedDatabaseName();
+                    if (databaseName == null || databaseName.isBlank()) {
+                        return false;
+                    }
+                    if (expectedDatabaseName != null && !expectedDatabaseName.equals(databaseName)) {
                         return false;
                     }
                 }
