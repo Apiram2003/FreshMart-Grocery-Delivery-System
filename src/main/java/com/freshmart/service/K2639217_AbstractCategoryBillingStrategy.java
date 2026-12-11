@@ -71,42 +71,43 @@ public abstract class K2639217_AbstractCategoryBillingStrategy implements K26392
                     + ", additional required: LKR " + shortfall.toPlainString() + ").");
         }
 
-        BigDecimal discountRate = resolveDiscountRate(category);
-        BigDecimal discountAmount = discountEligible
-                ? catSubtotal.multiply(discountRate).divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP)
-                : ZERO;
+        BigDecimal resolvedDiscountRate = resolveDiscountRate(category);
+        BigDecimal resolvedDeliveryFee = resolveDeliveryFee(category);
+        BigDecimal resolvedTaxRate = resolveTaxRate(category);
 
-        BigDecimal discountedCatSubtotal = catSubtotal.subtract(discountAmount)
-                .setScale(2, RoundingMode.HALF_UP);
+        K2639217_BillComponent bill = new K2639217_TaxDecorator(
+                new K2639217_DeliveryFeeDecorator(
+                        new K2639217_DiscountDecorator(
+                                new K2639217_BaseBill(category, catSubtotal),
+                                resolvedDiscountRate,
+                                discountEligible
+                        ),
+                        resolvedDeliveryFee
+                ),
+                resolvedTaxRate
+        );
 
-        BigDecimal deliveryFee = resolveDeliveryFee(category);
-        BigDecimal taxableAmount = discountedCatSubtotal;
-        BigDecimal taxRate = resolveTaxRate(category);
-        BigDecimal taxAmount = taxableAmount.multiply(taxRate)
-                .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP);
-
-        BigDecimal categoryPayable = discountedCatSubtotal
-                .add(deliveryFee)
-                .add(taxAmount)
-                .setScale(2, RoundingMode.HALF_UP);
-        validateDecimalBounds(categoryPayable, "Category payable amount");
+        K2639217_BillCalculationResult result = bill.calculate();
+        if (!result.isDiscountApplied() || !result.isDeliveryFeeApplied() || !result.isTaxApplied()) {
+            throw new IllegalStateException("Production billing calculation did not complete all Decorator stages.");
+        }
 
         return new K2639217_CategoryBillingSummary(
-                category.getId(),
-                category.getCodePrefix(),
-                category.getCategoryName(),
-                catSubtotal,
+                result.getCategoryId(),
+                result.getCategoryCodePrefix(),
+                result.getCategoryName(),
+                result.getProductSubtotal(),
                 minOrder,
                 minMet,
                 shortfall,
-                discountRate,
-                discountAmount,
-                discountedCatSubtotal,
-                deliveryFee,
-                taxRate,
-                taxableAmount,
-                taxAmount,
-                categoryPayable
+                result.getDiscountRate(),
+                result.getDiscountAmount(),
+                result.getDiscountedProductSubtotal(),
+                result.getDeliveryFee(),
+                result.getTaxRate(),
+                result.getDiscountedProductSubtotal(),
+                result.getTaxAmount(),
+                result.getTotalPayable()
         );
     }
 
