@@ -45,8 +45,6 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,29 +64,6 @@ public class K2639217_OrderService {
     public static final int MIN_LEAD_DAYS = 1;
     public static final int MAX_LEAD_DAYS = 14;
     public static final int DEFAULT_ORDER_PAGE_SIZE = 20;
-
-    private static final Map<K2639217_OrderStatus, Set<K2639217_OrderStatus>> PERMITTED_TRANSITIONS =
-            new EnumMap<>(K2639217_OrderStatus.class);
-    private static final Set<K2639217_OrderStatus> CANCELLABLE_STATUSES = EnumSet.of(
-            K2639217_OrderStatus.CONFIRMED,
-            K2639217_OrderStatus.PROCESSING,
-            K2639217_OrderStatus.PACKED
-    );
-
-    static {
-        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.CONFIRMED,
-                EnumSet.of(K2639217_OrderStatus.PROCESSING, K2639217_OrderStatus.CANCELLED));
-        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.PROCESSING,
-                EnumSet.of(K2639217_OrderStatus.PACKED, K2639217_OrderStatus.CANCELLED));
-        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.PACKED,
-                EnumSet.of(K2639217_OrderStatus.OUT_FOR_DELIVERY, K2639217_OrderStatus.CANCELLED));
-        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.OUT_FOR_DELIVERY,
-                EnumSet.of(K2639217_OrderStatus.DELIVERED));
-        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.DELIVERED,
-                EnumSet.noneOf(K2639217_OrderStatus.class));
-        PERMITTED_TRANSITIONS.put(K2639217_OrderStatus.CANCELLED,
-                EnumSet.noneOf(K2639217_OrderStatus.class));
-    }
 
     private final K2639217_OrderRepository orderRepository;
     private final K2639217_InvoiceRepository invoiceRepository;
@@ -736,22 +711,18 @@ public class K2639217_OrderService {
         if (current == null) {
             return Collections.emptySet();
         }
-        return Collections.unmodifiableSet(PERMITTED_TRANSITIONS.getOrDefault(
-                current, EnumSet.noneOf(K2639217_OrderStatus.class)));
+        return K2639217_OrderStateFactory.resolve(current).getAllowedTransitions();
     }
 
     public List<K2639217_OrderStatus> getPermittedProgressionStatuses(K2639217_OrderStatus current) {
-        List<K2639217_OrderStatus> list = new ArrayList<>();
-        for (K2639217_OrderStatus candidate : getPermittedNextStatuses(current)) {
-            if (candidate != K2639217_OrderStatus.CANCELLED) {
-                list.add(candidate);
-            }
+        if (current == null) {
+            return Collections.emptyList();
         }
-        return list;
+        return K2639217_OrderStateFactory.resolve(current).getAllowedProgressionStatuses();
     }
 
     public boolean isOrderCancellable(K2639217_OrderStatus status) {
-        return status != null && CANCELLABLE_STATUSES.contains(status);
+        return status != null && K2639217_OrderStateFactory.resolve(status).canCancel();
     }
 
     /** Returns true if the current business clock time is past the order's scheduled delivery date or slot end time. */
@@ -806,11 +777,13 @@ public class K2639217_OrderService {
         }
 
         K2639217_OrderStatus current = order.getStatus();
-        Set<K2639217_OrderStatus> allowed = PERMITTED_TRANSITIONS.getOrDefault(
-                current, EnumSet.noneOf(K2639217_OrderStatus.class));
-        if (!allowed.contains(targetStatus)) {
-            throw new IllegalStateException("Invalid status transition from "
-                    + current.getDisplayName() + " to " + targetStatus.getDisplayName() + ".");
+        K2639217_OrderState currentState = K2639217_OrderStateFactory.resolve(current);
+        if (targetStatus == K2639217_OrderStatus.OUT_FOR_DELIVERY) {
+            currentState.validateDispatch();
+        } else if (targetStatus == K2639217_OrderStatus.DELIVERED) {
+            currentState.validateDeliveryCompletion();
+        } else {
+            currentState.validateProgression(targetStatus);
         }
 
         LocalDate today = LocalDate.now(clock);
@@ -928,9 +901,7 @@ public class K2639217_OrderService {
         }
 
         K2639217_OrderStatus prevStatus = order.getStatus();
-        if (!CANCELLABLE_STATUSES.contains(prevStatus)) {
-            throw new IllegalStateException("Order cannot be cancelled from status: " + prevStatus.getDisplayName() + ".");
-        }
+        K2639217_OrderStateFactory.resolve(prevStatus).validateCancellation();
         if (orderRepository.findCancellationByOrderId(connection, orderId) != null) {
             throw new IllegalStateException("Order cancellation has already been processed.");
         }
