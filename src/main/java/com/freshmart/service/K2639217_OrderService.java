@@ -64,7 +64,6 @@ public class K2639217_OrderService {
     public static final int MIN_LEAD_DAYS = 1;
     public static final int MAX_LEAD_DAYS = 14;
     public static final int DEFAULT_ORDER_PAGE_SIZE = 20;
-    private static final String CONTACT_REGEX = "^(?:0\\d{9}|\\+94\\d{9})$";
 
     private static final Map<K2639217_OrderStatus, Set<K2639217_OrderStatus>> PERMITTED_TRANSITIONS =
             new EnumMap<>(K2639217_OrderStatus.class);
@@ -294,33 +293,11 @@ public class K2639217_OrderService {
     }
 
     public void validateDeliveryDate(LocalDate deliveryDate) {
-        if (deliveryDate == null) {
-            throw new IllegalArgumentException("Delivery date is required.");
-        }
-        LocalDate today = LocalDate.now(clock);
-        LocalDate earliest = today.plusDays(MIN_LEAD_DAYS);
-        LocalDate latest = today.plusDays(MAX_LEAD_DAYS);
-        if (deliveryDate.isEqual(today)) {
-            throw new IllegalArgumentException("Same-day delivery is not allowed. Earliest date: " + earliest + ".");
-        }
-        if (deliveryDate.isBefore(earliest)) {
-            throw new IllegalArgumentException("Delivery date cannot be in the past. Earliest date: " + earliest + ".");
-        }
-        if (deliveryDate.isAfter(latest)) {
-            throw new IllegalArgumentException("Delivery date must be within 14 days (latest: " + latest + ").");
-        }
+        K2639217_DeliveryOrderBuilder.validateDeliveryDate(deliveryDate, clock);
     }
 
     public void validateDeliveryDetails(String address, String contact, String instructions) {
-        if (address == null || address.trim().length() < 5 || address.trim().length() > 500) {
-            throw new IllegalArgumentException("Delivery address must be between 5 and 500 characters.");
-        }
-        if (contact == null || !contact.trim().matches(CONTACT_REGEX)) {
-            throw new IllegalArgumentException("Valid Sri Lankan contact number is required (e.g. 0771234567 or +94771234567).");
-        }
-        if (instructions != null && instructions.length() > 500) {
-            throw new IllegalArgumentException("Delivery notes must not exceed 500 characters.");
-        }
+        K2639217_DeliveryOrderBuilder.validateDeliveryDetails(address, contact, instructions);
     }
 
     public OrderReviewSnapshot prepareOrderReview(String deliveryAddress,
@@ -535,69 +512,31 @@ public class K2639217_OrderService {
 
         LocalDate businessDate = LocalDate.now(clock);
 
-        // 10-11. Insert order header and generate public order code ORD-YYYYMMDD-000001
-        K2639217_Order order = new K2639217_Order();
-        order.setCheckoutToken(token);
-        order.setCustomerId(customerId);
-        order.setCustomerNic(customer.getNic());
-        order.setCustomerName(customer.getFullName());
-        order.setCustomerEmail(customer.getEmail());
-        order.setCustomerContact(review.getDeliveryContact().trim());
-        order.setDeliveryAddress(review.getDeliveryAddress().trim());
-        order.setDeliveryDate(review.getDeliveryDate());
-        order.setDeliverySlotId(slot.getId());
-        order.setDeliverySlotName(slot.getSlotName());
-        order.setSlotStartTime(slot.getStartTime());
-        order.setSlotEndTime(slot.getEndTime());
-        order.setInstructions(review.getInstructions());
-        order.setStatus(K2639217_OrderStatus.CONFIRMED);
-        order.setPaymentStatus(K2639217_PaymentStatus.UNPAID);
-        order.setTotalProductValue(liveBilling.getTotalProductSubtotal());
-        order.setTotalDiscount(liveBilling.getTotalDiscount());
-        order.setTotalDeliveryFee(liveBilling.getTotalDeliveryFee());
-        order.setTotalTax(liveBilling.getTotalTax());
-        order.setFinalPayable(liveBilling.getFinalPayableAmount());
+        // 10-11. Construct validated Order via Builder, then insert order header (ORD-YYYYMMDD-000001)
+        K2639217_OrderBuilder orderBuilder = new K2639217_DeliveryOrderBuilder(clock);
+        K2639217_Order order = orderBuilder
+                .withCheckoutToken(token)
+                .withCustomer(customer)
+                .withDeliveryDetails(review.getDeliveryAddress(), review.getDeliveryContact(), review.getInstructions())
+                .withDeliverySchedule(review.getDeliveryDate(), slot)
+                .withItems(lockedItems)
+                .withBillingSummary(liveBilling)
+                .build();
         orderRepository.insertOrderHeader(connection, order, businessDate);
 
-        // 12. Insert order item snapshots
-        List<K2639217_OrderItem> orderItems = new ArrayList<>(lockedItems.size());
-        for (K2639217_CartItem ci : lockedItems) {
-            K2639217_Product p = lockedProductsById.get(ci.getProduct().getProductId());
-            K2639217_OrderItem oi = new K2639217_OrderItem();
+        // 12. Assign generated orderId and insert order item snapshots
+        List<K2639217_OrderItem> orderItems = order.getItems();
+        for (K2639217_OrderItem oi : orderItems) {
             oi.setOrderId(order.getOrderId());
-            oi.setProductId(p.getProductId());
-            oi.setProductCode(p.getProductCode());
-            oi.setProductName(p.getProductName());
-            oi.setCategoryId(p.getCategory() != null ? p.getCategory().getId() : null);
-            oi.setCategoryName(p.getCategory() != null ? p.getCategory().getCategoryName() : null);
-            oi.setUnitPrice(p.getUnitPrice());
-            oi.setQuantity(ci.getQuantity());
-            oi.setUnitOfMeasurement(p.getUnitOfMeasure());
-            oi.setDiscount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
-            oi.setSubtotal(ci.getItemSubtotal());
-            orderItems.add(oi);
         }
         orderRepository.insertOrderItems(connection, order.getOrderId(), orderItems);
-        order.setItems(orderItems);
 
-        // 13. Insert category billing snapshots
-        List<K2639217_OrderCategorySummary> catSummaries = new ArrayList<>(liveBilling.getCategorySummaries().size());
-        for (K2639217_CategoryBillingSummary cs : liveBilling.getCategorySummaries()) {
-            K2639217_OrderCategorySummary ocs = new K2639217_OrderCategorySummary();
+        // 13. Assign generated orderId and insert category billing snapshots
+        List<K2639217_OrderCategorySummary> catSummaries = order.getCategorySummaries();
+        for (K2639217_OrderCategorySummary ocs : catSummaries) {
             ocs.setOrderId(order.getOrderId());
-            ocs.setCategoryId(cs.getCategoryId());
-            ocs.setCategoryName(cs.getCategoryName());
-            ocs.setSubtotal(cs.getProductSubtotal());
-            ocs.setDiscount(cs.getDiscountAmount());
-            ocs.setDiscountedSubtotal(cs.getDiscountedProductSubtotal());
-            ocs.setDeliveryFee(cs.getDeliveryFee());
-            ocs.setTaxRate(cs.getTaxRate());
-            ocs.setTaxAmount(cs.getTaxAmount());
-            ocs.setPayableAmount(cs.getCategoryPayableAmount());
-            catSummaries.add(ocs);
         }
         orderRepository.insertOrderCategorySummaries(connection, order.getOrderId(), catSummaries);
-        order.setCategorySummaries(catSummaries);
 
         // 14-16. Deduct stock, recalculate effective status preserving overrides, insert ORDER_DEDUCTION
         for (K2639217_CartItem ci : lockedItems) {
