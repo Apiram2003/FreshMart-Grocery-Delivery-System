@@ -1,7 +1,6 @@
 package com.freshmart.service;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
-import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_BillingResult;
 import com.freshmart.model.K2639217_Cart;
 import com.freshmart.model.K2639217_CartItem;
@@ -305,9 +304,7 @@ class K2639217_BillingServiceTest {
     @Test
     @DisplayName("Database Integration - Uses live category rules from freshmart_db (rollback-safe)")
     void testDatabaseCategoryRulesIntegration() throws SQLException {
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        config.load();
-        try (Connection conn = new K2639217_DatabaseConnection(config).getConnection()) {
+        try (Connection conn = K2639217_IsolatedTestDatabase.openVerifiedConnection()) {
             conn.setAutoCommit(false);
             try {
                 // Temporarily alter Vegetables delivery_fee inside uncommitted transaction

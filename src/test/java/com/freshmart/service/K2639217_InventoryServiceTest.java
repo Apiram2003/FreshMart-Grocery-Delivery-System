@@ -2,8 +2,8 @@ package com.freshmart.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_Category;
 import com.freshmart.model.K2639217_Product;
@@ -35,9 +35,7 @@ class K2639217_InventoryServiceTest {
 
     @BeforeEach
     void setUp() throws SQLException {
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        config.load();
-        connection = new K2639217_DatabaseConnection(config).getConnection();
+        connection = K2639217_IsolatedTestDatabase.openVerifiedConnection();
         connection.setAutoCommit(false);
 
         sessionManager = new K2639217_SessionManager();
@@ -167,9 +165,7 @@ class K2639217_InventoryServiceTest {
                     }
                 });
 
-        K2639217_DatabaseConfig cfg = new K2639217_DatabaseConfig();
-        cfg.load();
-        K2639217_DatabaseConnection stubFactory = new K2639217_DatabaseConnection(cfg) {
+        K2639217_DatabaseConnection stubFactory = new K2639217_DatabaseConnection(K2639217_IsolatedTestDatabase.loadVerifiedConfig()) {
             @Override
             public Connection getConnection() {
                 return proxyConn;
@@ -264,9 +260,7 @@ class K2639217_InventoryServiceTest {
         java.util.concurrent.atomic.AtomicInteger sharedStock = new java.util.concurrent.atomic.AtomicInteger(10);
         Object rowLock = new Object();
 
-        K2639217_DatabaseConfig cfg = new K2639217_DatabaseConfig();
-        cfg.load();
-        K2639217_DatabaseConnection stubFactory = new K2639217_DatabaseConnection(cfg) {
+        K2639217_DatabaseConnection stubFactory = new K2639217_DatabaseConnection(K2639217_IsolatedTestDatabase.loadVerifiedConfig()) {
             @Override
             public Connection getConnection() {
                 return (Connection) Proxy.newProxyInstance(

@@ -3,6 +3,7 @@ package com.freshmart.service;
 import com.freshmart.model.K2639217_BillingResult;
 import com.freshmart.model.K2639217_CartItem;
 import com.freshmart.model.K2639217_Category;
+import com.freshmart.model.K2639217_CategoryBillingSummary;
 import com.freshmart.model.K2639217_Customer;
 import com.freshmart.model.K2639217_DeliveryTimeSlot;
 import com.freshmart.model.K2639217_Order;
@@ -267,5 +268,150 @@ class K2639217_DeliveryOrderBuilderTest {
         assertEquals("token-second", secondOrder.getCheckoutToken());
         assertEquals(new BigDecimal("3000.00"), secondOrder.getTotalProductValue());
         assertNull(secondOrder.getInstructions());
+    }
+
+    @Test
+    @DisplayName("Test 11 - B01: Deep snapshot isolation against post-step mutation of Customer, Slot, CartItem, and Product")
+    void testDeepSnapshotIsolationAgainstPostStepMutations() {
+        K2639217_Category veg = makeVegetablesCategory();
+        K2639217_Customer customer = makeCustomer();
+        K2639217_DeliveryTimeSlot slot = makeSlot(true);
+        List<K2639217_CartItem> items = makeItems(veg, "500.00", 5);
+        K2639217_BillingResult billing = billingService.calculate(items);
+
+        K2639217_OrderBuilder builder = new K2639217_DeliveryOrderBuilder(FIXED_CLOCK)
+                .withCheckoutToken("token-snap")
+                .withCustomer(customer)
+                .withDeliveryDetails("123 Galle Road", "0771234567", "Leave at gate")
+                .withDeliverySchedule(TODAY.plusDays(1), slot)
+                .withItems(items)
+                .withBillingSummary(billing);
+
+        // Mutate every mutable domain input after capture
+        customer.setCustomerId(999L);
+        customer.setFullName("Mutated Attacker");
+        customer.setEmail("mutated@example.com");
+        customer.setNic("000000000V");
+        slot.setActive(false);
+        slot.setSlotName("23:00-23:59");
+        slot.setId(888L);
+        items.get(0).setQuantity(99);
+        items.get(0).getProduct().setProductName("Mutated Product");
+        items.get(0).getProduct().setUnitPrice(new BigDecimal("1.00"));
+        items.clear();
+
+        K2639217_Order order = builder.build();
+        assertEquals(100L, order.getCustomerId());
+        assertEquals("Nimal Perera", order.getCustomerName());
+        assertEquals("customer@freshmart.lk", order.getCustomerEmail());
+        assertEquals("200012345678", order.getCustomerNic());
+        assertEquals(1L, order.getDeliverySlotId());
+        assertEquals("08:00 AM - 11:00 AM", order.getDeliverySlotName());
+        assertEquals(1, order.getItems().size());
+        assertEquals(5, order.getItems().get(0).getQuantity());
+        assertEquals("Fresh Carrot", order.getItems().get(0).getProductName());
+        assertEquals(new BigDecimal("500.00"), order.getItems().get(0).getUnitPrice());
+        assertEquals(new BigDecimal("2500.00"), order.getTotalProductValue());
+    }
+
+    @Test
+    @DisplayName("Test 12 - B02: Financial consistency validation rejects mismatched, duplicate, unexpected, and inconsistent BillingResult")
+    void testFinancialConsistencyValidationRejections() {
+        K2639217_Category veg = makeVegetablesCategory();
+        K2639217_Category frt = new K2639217_Category(2L, "FRT", "Fruits", "Fresh fruits",
+                new BigDecimal("350.00"), new BigDecimal("2500.00"), new BigDecimal("5.00"), new BigDecimal("5.00"));
+
+        List<K2639217_CartItem> vegItems = makeItems(veg, "500.00", 5); // 2500.00
+        K2639217_CategoryBillingSummary validVegSummary = new K2639217_CategoryBillingSummary(
+                1L, "VEG", "Vegetables", new BigDecimal("2500.00"), new BigDecimal("2000.00"), true,
+                BigDecimal.ZERO, new BigDecimal("5.00"), BigDecimal.ZERO, new BigDecimal("2500.00"),
+                new BigDecimal("300.00"), new BigDecimal("5.00"), new BigDecimal("2500.00"),
+                new BigDecimal("125.00"), new BigDecimal("2925.00"));
+        K2639217_CategoryBillingSummary validFrtSummary = new K2639217_CategoryBillingSummary(
+                2L, "FRT", "Fruits", new BigDecimal("2500.00"), new BigDecimal("2500.00"), true,
+                BigDecimal.ZERO, new BigDecimal("5.00"), BigDecimal.ZERO, new BigDecimal("2500.00"),
+                new BigDecimal("350.00"), new BigDecimal("5.00"), new BigDecimal("2500.00"),
+                new BigDecimal("125.00"), new BigDecimal("2975.00"));
+
+        // Duplicate category summary
+        K2639217_BillingResult dupSummary = new K2639217_BillingResult(
+                List.of(validVegSummary, validVegSummary),
+                new BigDecimal("5000.00"), false, BigDecimal.ZERO, new BigDecimal("5000.00"),
+                new BigDecimal("600.00"), new BigDecimal("250.00"), new BigDecimal("5850.00"),
+                List.of(), true);
+        assertThrows(IllegalArgumentException.class, () -> new K2639217_DeliveryOrderBuilder(FIXED_CLOCK)
+                .withBillingSummary(dupSummary));
+
+        // Inconsistent aggregate discount
+        K2639217_BillingResult badAggDiscount = new K2639217_BillingResult(
+                List.of(validVegSummary),
+                new BigDecimal("2500.00"), false, new BigDecimal("10.00"), new BigDecimal("2500.00"),
+                new BigDecimal("300.00"), new BigDecimal("125.00"), new BigDecimal("2925.00"),
+                List.of(), true);
+        assertThrows(IllegalArgumentException.class, () -> new K2639217_DeliveryOrderBuilder(FIXED_CLOCK)
+                .withBillingSummary(badAggDiscount));
+
+        // Inconsistent aggregate delivery fee / tax / payable
+        K2639217_BillingResult badAggFee = new K2639217_BillingResult(
+                List.of(validVegSummary),
+                new BigDecimal("2500.00"), false, BigDecimal.ZERO, new BigDecimal("2500.00"),
+                new BigDecimal("999.00"), new BigDecimal("125.00"), new BigDecimal("2925.00"),
+                List.of(), true);
+        assertThrows(IllegalArgumentException.class, () -> new K2639217_DeliveryOrderBuilder(FIXED_CLOCK)
+                .withBillingSummary(badAggFee));
+
+        K2639217_BillingResult badAggTax = new K2639217_BillingResult(
+                List.of(validVegSummary),
+                new BigDecimal("2500.00"), false, BigDecimal.ZERO, new BigDecimal("2500.00"),
+                new BigDecimal("300.00"), new BigDecimal("999.00"), new BigDecimal("2925.00"),
+                List.of(), true);
+        assertThrows(IllegalArgumentException.class, () -> new K2639217_DeliveryOrderBuilder(FIXED_CLOCK)
+                .withBillingSummary(badAggTax));
+
+        K2639217_BillingResult badFinalPayable = new K2639217_BillingResult(
+                List.of(validVegSummary),
+                new BigDecimal("2500.00"), false, BigDecimal.ZERO, new BigDecimal("2500.00"),
+                new BigDecimal("300.00"), new BigDecimal("125.00"), new BigDecimal("3000.00"),
+                List.of(), true);
+        assertThrows(IllegalArgumentException.class, () -> new K2639217_DeliveryOrderBuilder(FIXED_CLOCK)
+                .withBillingSummary(badFinalPayable));
+
+        // Unexpected category summary (items are VEG, billing is FRT)
+        K2639217_BillingResult wrongCategoryBilling = new K2639217_BillingResult(
+                List.of(validFrtSummary),
+                new BigDecimal("2500.00"), false, BigDecimal.ZERO, new BigDecimal("2500.00"),
+                new BigDecimal("350.00"), new BigDecimal("125.00"), new BigDecimal("2975.00"),
+                List.of(), true);
+        assertThrows(IllegalStateException.class, () -> new K2639217_DeliveryOrderBuilder(FIXED_CLOCK)
+                .withCheckoutToken("token-wrong-cat")
+                .withCustomer(makeCustomer())
+                .withDeliveryDetails("123 Galle Road", "0771234567", null)
+                .withDeliverySchedule(TODAY.plusDays(1), makeSlot(true))
+                .withItems(vegItems)
+                .withBillingSummary(wrongCategoryBilling)
+                .build());
+
+        // Missing category summary (items have VEG + FRT, billing only has combined VEG)
+        List<K2639217_CartItem> mixedItems = new ArrayList<>();
+        mixedItems.addAll(makeItems(veg, "500.00", 5));
+        mixedItems.addAll(makeItems(frt, "500.00", 5));
+        K2639217_CategoryBillingSummary combinedVegSummary = new K2639217_CategoryBillingSummary(
+                1L, "VEG", "Vegetables", new BigDecimal("5000.00"), new BigDecimal("2000.00"), true,
+                BigDecimal.ZERO, new BigDecimal("5.00"), BigDecimal.ZERO, new BigDecimal("5000.00"),
+                new BigDecimal("300.00"), new BigDecimal("5.00"), new BigDecimal("5000.00"),
+                new BigDecimal("250.00"), new BigDecimal("5550.00"));
+        K2639217_BillingResult missingCatBilling = new K2639217_BillingResult(
+                List.of(combinedVegSummary),
+                new BigDecimal("5000.00"), false, BigDecimal.ZERO, new BigDecimal("5000.00"),
+                new BigDecimal("300.00"), new BigDecimal("250.00"), new BigDecimal("5550.00"),
+                List.of(), true);
+        assertThrows(IllegalStateException.class, () -> new K2639217_DeliveryOrderBuilder(FIXED_CLOCK)
+                .withCheckoutToken("token-missing-cat")
+                .withCustomer(makeCustomer())
+                .withDeliveryDetails("123 Galle Road", "0771234567", null)
+                .withDeliverySchedule(TODAY.plusDays(1), makeSlot(true))
+                .withItems(mixedItems)
+                .withBillingSummary(missingCatBilling)
+                .build());
     }
 }

@@ -2,8 +2,7 @@ package com.freshmart.repository;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
-import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_Category;
 import com.freshmart.model.K2639217_Customer;
 import com.freshmart.model.K2639217_Product;
@@ -33,9 +32,7 @@ class K2639217_RepositoryIntegrationTest {
 
     @BeforeEach
     void setUp() throws SQLException {
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        config.load();
-        connection = new K2639217_DatabaseConnection(config).getConnection();
+        connection = K2639217_IsolatedTestDatabase.openVerifiedConnection();
         connection.setAutoCommit(false);
 
         categoryRepo = new K2639217_CategoryRepository();

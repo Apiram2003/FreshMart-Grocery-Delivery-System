@@ -1,7 +1,7 @@
 package com.freshmart.service;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_CancellationReason;
 import com.freshmart.model.K2639217_Category;
@@ -80,9 +80,8 @@ class K2639217_OrderManagementTest {
 
     @BeforeEach
     void setUp() throws SQLException {
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        config.load();
-        connection = new K2639217_DatabaseConnection(config).getConnection();
+        K2639217_DatabaseConnection dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
+        connection = dbConn.getConnection();
         connection.setAutoCommit(false);
 
         tag = UUID.randomUUID().toString().substring(0, 8);
@@ -103,10 +102,8 @@ class K2639217_OrderManagementTest {
         movementRepo = new K2639217_StockMovementRepository();
         billingService = new K2639217_BillingService(
                 new K2639217_CategoryBasedBillingStrategy(), categoryRepo, () -> connection);
-        productService = new K2639217_ProductService(productRepo, movementRepo, sessionManager,
-                new K2639217_DatabaseConnection(config));
-        inventoryService = new K2639217_InventoryService(productRepo, movementRepo, sessionManager,
-                new K2639217_DatabaseConnection(config));
+        productService = new K2639217_ProductService(productRepo, movementRepo, sessionManager, dbConn);
+        inventoryService = new K2639217_InventoryService(productRepo, movementRepo, sessionManager, dbConn);
         cartService = new K2639217_CartService(cartRepo, productRepo, sessionManager, () -> connection, billingService);
         invoiceService = new K2639217_InvoiceService(invoiceRepo, sessionManager, () -> connection);
     }

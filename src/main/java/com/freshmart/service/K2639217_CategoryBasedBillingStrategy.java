@@ -140,11 +140,20 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
             summaries.add(summary);
 
             totalDiscount = totalDiscount.add(summary.getDiscountAmount()).setScale(2, RoundingMode.HALF_UP);
+            validateDecimalBounds(totalDiscount, MAX_DECIMAL_14_2, "Total discount", "DECIMAL(14,2)");
             totalDiscountedSubtotal = totalDiscountedSubtotal.add(summary.getDiscountedProductSubtotal()).setScale(2, RoundingMode.HALF_UP);
+            validateDecimalBounds(totalDiscountedSubtotal, MAX_DECIMAL_14_2, "Total discounted subtotal", "DECIMAL(14,2)");
             totalDeliveryFee = totalDeliveryFee.add(summary.getDeliveryFee()).setScale(2, RoundingMode.HALF_UP);
+            validateDecimalBounds(totalDeliveryFee, MAX_DECIMAL_14_2, "Total delivery fee", "DECIMAL(14,2)");
             totalTax = totalTax.add(summary.getTaxAmount()).setScale(2, RoundingMode.HALF_UP);
+            validateDecimalBounds(totalTax, MAX_DECIMAL_14_2, "Total tax", "DECIMAL(14,2)");
             finalPayableAmount = finalPayableAmount.add(summary.getCategoryPayableAmount()).setScale(2, RoundingMode.HALF_UP);
             validateDecimalBounds(finalPayableAmount, MAX_DECIMAL_14_2, "Final payable amount", "DECIMAL(14,2)");
+        }
+
+        BigDecimal expectedFinalPayable = totalDiscountedSubtotal.add(totalDeliveryFee).add(totalTax);
+        if (finalPayableAmount.compareTo(expectedFinalPayable) != 0) {
+            throw new IllegalStateException("Aggregate payable amount is inconsistent with discounted subtotal, delivery fee, and tax.");
         }
 
         boolean checkoutEligible = validationErrors.isEmpty() && !summaries.isEmpty();
@@ -172,21 +181,60 @@ public class K2639217_CategoryBasedBillingStrategy implements K2639217_BillingSt
             throw new IllegalStateException("Category summary ID mismatch for "
                     + bucket.category.getCategoryName() + ".");
         }
+        if (summary.getProductSubtotal() == null
+                || summary.getDiscountAmount() == null
+                || summary.getDiscountedProductSubtotal() == null
+                || summary.getDeliveryFee() == null
+                || summary.getTaxableAmount() == null
+                || summary.getTaxAmount() == null
+                || summary.getCategoryPayableAmount() == null
+                || summary.getMinimumOrderRequirement() == null
+                || summary.getMinimumOrderShortfall() == null) {
+            throw new IllegalStateException("Category billing summary contains null monetary values for "
+                    + bucket.category.getCategoryName() + ".");
+        }
         if (summary.getProductSubtotal().compareTo(bucket.productSubtotal) != 0) {
             throw new IllegalStateException("Category summary subtotal mismatch for "
                     + bucket.category.getCategoryName() + ".");
         }
+        if (summary.getDiscountAmount().scale() > 2
+                || summary.getDiscountedProductSubtotal().scale() > 2
+                || summary.getDeliveryFee().scale() > 2
+                || summary.getTaxableAmount().scale() > 2
+                || summary.getTaxAmount().scale() > 2
+                || summary.getCategoryPayableAmount().scale() > 2) {
+            throw new IllegalStateException("Category billing summary monetary values must not exceed 2 decimal places for "
+                    + bucket.category.getCategoryName() + ".");
+        }
         if (summary.getDiscountAmount().compareTo(BigDecimal.ZERO) < 0
+                || summary.getDiscountedProductSubtotal().compareTo(BigDecimal.ZERO) < 0
                 || summary.getDeliveryFee().compareTo(BigDecimal.ZERO) < 0
+                || summary.getTaxableAmount().compareTo(BigDecimal.ZERO) < 0
                 || summary.getTaxAmount().compareTo(BigDecimal.ZERO) < 0
                 || summary.getCategoryPayableAmount().compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalStateException("Category billing summary contains negative monetary values for "
                     + bucket.category.getCategoryName() + ".");
         }
+        if (summary.getDiscountAmount().compareTo(summary.getProductSubtotal()) > 0) {
+            throw new IllegalStateException("Category discount cannot exceed product subtotal for "
+                    + bucket.category.getCategoryName() + ".");
+        }
+        BigDecimal expectedDiscounted = summary.getProductSubtotal().subtract(summary.getDiscountAmount());
+        if (summary.getDiscountedProductSubtotal().compareTo(expectedDiscounted) != 0) {
+            throw new IllegalStateException("Category discounted subtotal is inconsistent for "
+                    + bucket.category.getCategoryName() + ".");
+        }
+        validateDecimalBounds(summary.getDiscountAmount(), "Category discount amount");
+        validateDecimalBounds(summary.getDiscountedProductSubtotal(), "Category discounted subtotal");
+        validateDecimalBounds(summary.getDeliveryFee(), "Category delivery fee");
+        validateDecimalBounds(summary.getTaxableAmount(), "Category taxable amount");
+        validateDecimalBounds(summary.getTaxAmount(), "Category tax amount");
+        validateDecimalBounds(summary.getCategoryPayableAmount(), "Category payable amount");
+        validateDecimalBounds(summary.getMinimumOrderRequirement(), "Category minimum order requirement");
+        validateDecimalBounds(summary.getMinimumOrderShortfall(), "Category minimum order shortfall");
         BigDecimal expectedPayable = summary.getDiscountedProductSubtotal()
                 .add(summary.getDeliveryFee())
-                .add(summary.getTaxAmount())
-                .setScale(2, RoundingMode.HALF_UP);
+                .add(summary.getTaxAmount());
         if (summary.getCategoryPayableAmount().compareTo(expectedPayable) != 0) {
             throw new IllegalStateException("Category summary payable total is inconsistent for "
                     + bucket.category.getCategoryName() + ".");

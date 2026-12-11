@@ -1,7 +1,7 @@
 package com.freshmart.cli;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_Cart;
 import com.freshmart.model.K2639217_Customer;
@@ -389,9 +389,7 @@ class K2639217_CliAuthWorkflowTest {
     @Test
     @DisplayName("Rollback-safe database integration check for AuthService registration, login, profile, and password")
     void testRollbackSafeDatabaseAuthIntegration() throws Exception {
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        config.load();
-        K2639217_DatabaseConnection dbConn = new K2639217_DatabaseConnection(config);
+        K2639217_DatabaseConnection dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
         K2639217_SessionManager session = new K2639217_SessionManager();
         K2639217_AuthService auth = new K2639217_AuthService(
                 new K2639217_UserRepository(), new K2639217_CustomerRepository(), session, dbConn);

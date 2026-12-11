@@ -1,7 +1,7 @@
 package com.freshmart.service;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_BillingResult;
 import com.freshmart.model.K2639217_Cart;
 import com.freshmart.model.K2639217_CartItem;
@@ -498,25 +498,7 @@ class K2639217_BillDecoratorTest {
     @Test
     @DisplayName("Test 09 - Isolated DB integration: discount, delivery fee, and tax changes reflected via Decorator chain and restored")
     void testIsolatedDbDiscountDeliveryTaxChangesAndRollback() throws SQLException {
-        String isolatedPath = System.getProperty("freshmart.schema.test.config");
-        String prevConfig = System.getProperty("freshmart.db.config");
-        if (isolatedPath != null && !isolatedPath.isBlank()) {
-            System.setProperty("freshmart.db.config", isolatedPath);
-        }
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        try {
-            config.load();
-        } finally {
-            if (isolatedPath != null && !isolatedPath.isBlank()) {
-                if (prevConfig == null) {
-                    System.clearProperty("freshmart.db.config");
-                } else {
-                    System.setProperty("freshmart.db.config", prevConfig);
-                }
-            }
-        }
-
-        K2639217_DatabaseConnection dbConn = new K2639217_DatabaseConnection(config);
+        K2639217_DatabaseConnection dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
         try (Connection conn = dbConn.getConnection()) {
             try (Statement st = conn.createStatement();
                  ResultSet dbRs = st.executeQuery("SELECT DATABASE()")) {

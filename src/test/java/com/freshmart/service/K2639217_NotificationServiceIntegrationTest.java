@@ -1,7 +1,7 @@
 package com.freshmart.service;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_CancellationReason;
 import com.freshmart.model.K2639217_Category;
 import com.freshmart.model.K2639217_Customer;
@@ -63,27 +63,8 @@ class K2639217_NotificationServiceIntegrationTest {
 
     @BeforeEach
     void setUp() throws SQLException {
-        String isolatedPath = System.getProperty("freshmart.schema.test.config");
-        String prevConfig = System.getProperty("freshmart.db.config");
-        if (isolatedPath != null && !isolatedPath.isBlank()) {
-            System.setProperty("freshmart.db.config", isolatedPath);
-        }
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        try {
-            config.load();
-        } finally {
-            if (isolatedPath != null && !isolatedPath.isBlank()) {
-                if (prevConfig == null) {
-                    System.clearProperty("freshmart.db.config");
-                } else {
-                    System.setProperty("freshmart.db.config", prevConfig);
-                }
-            }
-        }
-        dbConn = new K2639217_DatabaseConnection(config);
+        dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
         connection = dbConn.getConnection();
-        assertNotEquals("freshmart_db", connection.getCatalog(),
-                "Integration tests must run against an isolated test database, never freshmart_db.");
         connection.setAutoCommit(false);
 
         tag = UUID.randomUUID().toString().substring(0, 8);

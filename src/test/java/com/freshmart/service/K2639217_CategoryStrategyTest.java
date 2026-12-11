@@ -1,7 +1,7 @@
 package com.freshmart.service;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_BillingResult;
 import com.freshmart.model.K2639217_Cart;
 import com.freshmart.model.K2639217_CartItem;
@@ -239,28 +239,8 @@ class K2639217_CategoryStrategyTest {
     @Test
     @DisplayName("Test 06 - Isolated DB integration: category rate change affects billing without code changes")
     void testDatabaseDrivenRateChangeInIsolatedDb() throws SQLException {
-        String isolatedPath = System.getProperty("freshmart.schema.test.config");
-        String prevConfig = System.getProperty("freshmart.db.config");
-        if (isolatedPath != null && !isolatedPath.isBlank()) {
-            System.setProperty("freshmart.db.config", isolatedPath);
-        }
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        try {
-            config.load();
-        } finally {
-            if (isolatedPath != null && !isolatedPath.isBlank()) {
-                if (prevConfig == null) {
-                    System.clearProperty("freshmart.db.config");
-                } else {
-                    System.setProperty("freshmart.db.config", prevConfig);
-                }
-            }
-        }
-
-        K2639217_DatabaseConnection dbConn = new K2639217_DatabaseConnection(config);
+        K2639217_DatabaseConnection dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
         try (Connection conn = dbConn.getConnection()) {
-            assertNotEquals("freshmart_db", conn.getCatalog(),
-                    "DB-driven rate test must run against isolated database, never freshmart_db.");
             conn.setAutoCommit(false);
             try {
                 K2639217_BillingService billingService = new K2639217_BillingService(
@@ -339,24 +319,7 @@ class K2639217_CategoryStrategyTest {
                 List.of(makeItem(1L, "V1", "V", K2639217_Category.VEGETABLES, "2500.00", 1))));
 
         // 3. Isolated DB: rate change after order review triggers ReviewChangedException and leaves historical snapshot intact
-        String isolatedPath = System.getProperty("freshmart.schema.test.config");
-        String prevConfig = System.getProperty("freshmart.db.config");
-        if (isolatedPath != null && !isolatedPath.isBlank()) {
-            System.setProperty("freshmart.db.config", isolatedPath);
-        }
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        try {
-            config.load();
-        } finally {
-            if (isolatedPath != null && !isolatedPath.isBlank()) {
-                if (prevConfig == null) {
-                    System.clearProperty("freshmart.db.config");
-                } else {
-                    System.setProperty("freshmart.db.config", prevConfig);
-                }
-            }
-        }
-        K2639217_DatabaseConnection dbConn = new K2639217_DatabaseConnection(config);
+        K2639217_DatabaseConnection dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
         String tag = UUID.randomUUID().toString().substring(0, 8);
         Clock fixedClock = Clock.fixed(Instant.parse("2026-12-01T04:30:00Z"), K2639217_OrderService.BUSINESS_ZONE);
 
@@ -486,5 +449,86 @@ class K2639217_CategoryStrategyTest {
                 }
             }
         }
+    }
+
+    @Test
+    @DisplayName("Test 08 - ST01-ST04: Default wildcard prefix enforcement and custom Strategy contract validation")
+    void testRegistryDefaultWildcardAndCustomStrategyContractValidation() {
+        // ST01: Non-wildcard default strategy rejected
+        assertThrows(IllegalArgumentException.class,
+                () -> new K2639217_CategoryStrategyRegistry(new K2639217_VegetableBillingStrategy()));
+        assertDoesNotThrow(() -> new K2639217_CategoryStrategyRegistry(new K2639217_DefaultCategoryBillingStrategy()));
+
+        K2639217_CartItem vegItem = makeItem(1L, "VEG1", "Carrot", K2639217_Category.VEGETABLES, "2500.00", 1);
+
+        // ST02: Discount exceeding product subtotal rejected
+        K2639217_CategoryStrategyRegistry regOverDiscount = K2639217_CategoryStrategyRegistry.createDefault();
+        regOverDiscount.replaceStrategy("VEG", new K2639217_CategoryBillingStrategy() {
+            @Override
+            public String getSupportedCategoryPrefix() {
+                return "VEG";
+            }
+
+            @Override
+            public K2639217_CategoryBillingSummary calculateCategory(
+                    K2639217_Category category, BigDecimal productSubtotal,
+                    boolean discountEligible, List<String> validationErrors) {
+                return new K2639217_CategoryBillingSummary(
+                        category.getId(), "VEG", category.getCategoryName(), productSubtotal,
+                        new BigDecimal("2000.00"), true, BigDecimal.ZERO,
+                        new BigDecimal("100.00"), new BigDecimal("2600.00"), new BigDecimal("-100.00"),
+                        new BigDecimal("300.00"), new BigDecimal("5.00"), BigDecimal.ZERO,
+                        BigDecimal.ZERO, new BigDecimal("200.00"));
+            }
+        });
+        assertThrows(IllegalStateException.class,
+                () -> new K2639217_CategoryBasedBillingStrategy(regOverDiscount).calculate(List.of(vegItem), null));
+
+        // ST03: Inconsistent discounted subtotal rejected
+        K2639217_CategoryStrategyRegistry regBadDiscounted = K2639217_CategoryStrategyRegistry.createDefault();
+        regBadDiscounted.replaceStrategy("VEG", new K2639217_CategoryBillingStrategy() {
+            @Override
+            public String getSupportedCategoryPrefix() {
+                return "VEG";
+            }
+
+            @Override
+            public K2639217_CategoryBillingSummary calculateCategory(
+                    K2639217_Category category, BigDecimal productSubtotal,
+                    boolean discountEligible, List<String> validationErrors) {
+                return new K2639217_CategoryBillingSummary(
+                        category.getId(), "VEG", category.getCategoryName(), productSubtotal,
+                        new BigDecimal("2000.00"), true, BigDecimal.ZERO,
+                        new BigDecimal("5.00"), new BigDecimal("100.00"), new BigDecimal("2450.00"),
+                        new BigDecimal("300.00"), new BigDecimal("5.00"), new BigDecimal("2450.00"),
+                        new BigDecimal("122.50"), new BigDecimal("2872.50"));
+            }
+        });
+        assertThrows(IllegalStateException.class,
+                () -> new K2639217_CategoryBasedBillingStrategy(regBadDiscounted).calculate(List.of(vegItem), null));
+
+        // ST04: Category DECIMAL(12,2) overflow rejected
+        K2639217_CategoryStrategyRegistry regOverflow = K2639217_CategoryStrategyRegistry.createDefault();
+        regOverflow.replaceStrategy("VEG", new K2639217_CategoryBillingStrategy() {
+            @Override
+            public String getSupportedCategoryPrefix() {
+                return "VEG";
+            }
+
+            @Override
+            public K2639217_CategoryBillingSummary calculateCategory(
+                    K2639217_Category category, BigDecimal productSubtotal,
+                    boolean discountEligible, List<String> validationErrors) {
+                BigDecimal hugeFee = new BigDecimal("10000000000.00");
+                return new K2639217_CategoryBillingSummary(
+                        category.getId(), "VEG", category.getCategoryName(), productSubtotal,
+                        new BigDecimal("2000.00"), true, BigDecimal.ZERO,
+                        BigDecimal.ZERO, BigDecimal.ZERO, productSubtotal,
+                        hugeFee, BigDecimal.ZERO, productSubtotal,
+                        BigDecimal.ZERO, productSubtotal.add(hugeFee));
+            }
+        });
+        assertThrows(IllegalArgumentException.class,
+                () -> new K2639217_CategoryBasedBillingStrategy(regOverflow).calculate(List.of(vegItem), null));
     }
 }

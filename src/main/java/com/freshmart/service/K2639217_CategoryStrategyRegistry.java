@@ -27,6 +27,10 @@ public class K2639217_CategoryStrategyRegistry {
         if (defPrefix == null || defPrefix.isBlank()) {
             throw new IllegalArgumentException("Default strategy supported prefix must not be blank.");
         }
+        String normalizedDefault = defPrefix.trim().toUpperCase(Locale.ROOT);
+        if (!K2639217_AbstractCategoryBillingStrategy.WILDCARD_PREFIX.equals(normalizedDefault)) {
+            throw new IllegalArgumentException("Default strategy must declare wildcard prefix '*'.");
+        }
     }
 
     public static K2639217_CategoryStrategyRegistry createDefault() {

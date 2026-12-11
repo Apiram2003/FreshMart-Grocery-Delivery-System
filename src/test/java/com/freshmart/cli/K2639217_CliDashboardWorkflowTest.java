@@ -1,7 +1,7 @@
 package com.freshmart.cli;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_AdminDashboardData;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_Category;
@@ -296,9 +296,7 @@ class K2639217_CliDashboardWorkflowTest {
     @Test
     @DisplayName("Rollback-safe MariaDB integration test for Admin, Customer, and Guest DashboardService queries")
     void testRollbackSafeDashboardIntegration() throws Exception {
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        config.load();
-        K2639217_DatabaseConnection dbConn = new K2639217_DatabaseConnection(config);
+        K2639217_DatabaseConnection dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
         K2639217_SessionManager session = new K2639217_SessionManager();
         K2639217_DashboardService dashSvc = new K2639217_DashboardService(
                 new K2639217_DashboardRepository(), new K2639217_CategoryRepository(), session,

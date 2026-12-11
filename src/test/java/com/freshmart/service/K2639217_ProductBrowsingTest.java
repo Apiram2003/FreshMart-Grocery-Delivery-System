@@ -1,7 +1,7 @@
 package com.freshmart.service;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_Category;
 import com.freshmart.model.K2639217_Product;
@@ -35,9 +35,8 @@ class K2639217_ProductBrowsingTest {
 
     @BeforeEach
     void setUp() throws SQLException {
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        config.load();
-        connection = new K2639217_DatabaseConnection(config).getConnection();
+        K2639217_DatabaseConnection dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
+        connection = dbConn.getConnection();
         connection.setAutoCommit(false);
 
         sessionManager = new K2639217_SessionManager();
@@ -56,8 +55,7 @@ class K2639217_ProductBrowsingTest {
 
         K2639217_ProductRepository productRepo = new K2639217_ProductRepository();
         K2639217_StockMovementRepository movementRepo = new K2639217_StockMovementRepository();
-        productService = new K2639217_ProductService(productRepo, movementRepo, sessionManager,
-                new K2639217_DatabaseConnection(config));
+        productService = new K2639217_ProductService(productRepo, movementRepo, sessionManager, dbConn);
         runTag = "BRW" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
     }
 

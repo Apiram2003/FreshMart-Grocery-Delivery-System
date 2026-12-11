@@ -1,7 +1,7 @@
 package com.freshmart.service;
 
-import com.freshmart.database.K2639217_DatabaseConfig;
 import com.freshmart.database.K2639217_DatabaseConnection;
+import com.freshmart.database.K2639217_IsolatedTestDatabase;
 import com.freshmart.model.K2639217_Administrator;
 import com.freshmart.model.K2639217_Category;
 import com.freshmart.model.K2639217_Customer;
@@ -68,9 +68,8 @@ class K2639217_OrderServiceTest {
 
     @BeforeEach
     void setUp() throws SQLException {
-        K2639217_DatabaseConfig config = new K2639217_DatabaseConfig();
-        config.load();
-        connection = new K2639217_DatabaseConnection(config).getConnection();
+        K2639217_DatabaseConnection dbConn = K2639217_IsolatedTestDatabase.createVerifiedConnectionManager();
+        connection = dbConn.getConnection();
         connection.setAutoCommit(false);
 
         tag = UUID.randomUUID().toString().substring(0, 8);
@@ -89,8 +88,7 @@ class K2639217_OrderServiceTest {
         movementRepo = new K2639217_StockMovementRepository();
         billingService = new K2639217_BillingService(
                 new K2639217_CategoryBasedBillingStrategy(), categoryRepo, () -> connection);
-        productService = new K2639217_ProductService(productRepo, movementRepo, sessionManager,
-                new K2639217_DatabaseConnection(config));
+        productService = new K2639217_ProductService(productRepo, movementRepo, sessionManager, dbConn);
         cartService = new K2639217_CartService(cartRepo, productRepo, sessionManager, () -> connection, billingService);
         orderService = new K2639217_OrderService(
                 orderRepo, invoiceRepo, cartRepo, productRepo, categoryRepo,
@@ -260,10 +258,46 @@ class K2639217_OrderServiceTest {
         // Cart cleared
         assertEquals(0, cartService.getCart(connection).getDistinctProductCount());
 
-        // Idempotent retry with same checkoutToken returns same order
+        // Capture counts before idempotent retry
+        long firstOrderId = order.getOrderId();
+        long firstInvoiceId = res.getInvoice().getInvoiceId();
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM orders WHERE id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM invoices WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM order_items WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM order_category_summaries WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM order_status_history WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM customer_notifications WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM customer_notifications WHERE order_id = ? AND transition_key = 'INIT_TO_CONFIRMED'", firstOrderId));
+        assertEquals(0, countScalar(connection, "SELECT COUNT(*) FROM payments WHERE order_id = ?", firstOrderId));
+
+        // Idempotent retry with same checkoutToken returns same order and creates zero duplicates
         K2639217_OrderService.OrderPlacementResult retry = orderService.placeOrder(connection, review);
-        assertEquals(order.getOrderId(), retry.getOrder().getOrderId());
+        assertEquals(firstOrderId, retry.getOrder().getOrderId());
         assertEquals(order.getOrderCode(), retry.getOrder().getOrderCode());
+        assertEquals(firstInvoiceId, retry.getInvoice().getInvoiceId());
+        assertEquals(res.getInvoice().getInvoiceNumber(), retry.getInvoice().getInvoiceNumber());
+
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM orders WHERE id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM invoices WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM order_items WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM order_category_summaries WHERE order_id = ?", firstOrderId));
+        assertEquals(18, productRepo.findById(connection, veg.getProductId()).getStockQuantity());
+        assertEquals(1, movementRepo.findMovements(connection, veg.getProductId(), null, "ORDER_DEDUCTION").size());
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM order_status_history WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM customer_notifications WHERE order_id = ?", firstOrderId));
+        assertEquals(1, countScalar(connection, "SELECT COUNT(*) FROM customer_notifications WHERE order_id = ? AND transition_key = 'INIT_TO_CONFIRMED'", firstOrderId));
+        assertEquals(0, countScalar(connection, "SELECT COUNT(*) FROM payments WHERE order_id = ?", firstOrderId));
+        assertEquals(0, cartService.getCart(connection).getDistinctProductCount());
+    }
+
+    private int countScalar(Connection conn, String sql, long param) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, param);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next());
+                return rs.getInt(1);
+            }
+        }
     }
 
     @Test
