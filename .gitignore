@@ -13,6 +13,10 @@ target/
 !.env.example
 db.properties
 database.properties
+database_*.properties
+config/*.properties
+!config/database.properties.example
+*.properties.local
 
 # Log files
 *.log
@@ -30,3 +34,7 @@ temp_prisma_orm_skill.md
 
 # Local database backups
 database/backups/
+# Accidental root artifacts and generated customer invoices
+/Downloads
+INV-*.pdf
+invoices/

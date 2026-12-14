@@ -14,5 +14,5 @@ import java.util.Map;
 public interface K2639217_BillingStrategy {
 
     K2639217_BillingResult calculate(List<K2639217_CartItem> items,
-                                     Map<Long, K2639217_Category> categoryRulesById);
+            Map<Long, K2639217_Category> categoryRulesById);
 }
