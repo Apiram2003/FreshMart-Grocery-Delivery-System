@@ -33,7 +33,17 @@ FreshMart is a terminal-based (CLI) Java application backed by MariaDB via JDBC 
 - **M10:** Invoice Generation & PDF Export
 - **M11:** Order History & Eligible Cancellation with Stock Restoration
 - **M12:** Order Status Progression & COD Payment Confirmation
-- **M13:** Role-Based Terminal Dashboards
+- **M13:** Role-Based Terminal Dashboards & Persistent Customer Notifications
+
+---
+
+## 3.1 Implemented Design Patterns (GoF)
+
+1. **Builder Pattern:** `K2639217_OrderBuilder`, `K2639217_DeliveryOrderBuilder` — step-by-step construction and validation of immutable-snapshot `K2639217_Order` aggregates prior to persistence.
+2. **Observer Pattern:** `K2639217_OrderStatusSubject`, `K2639217_OrderStatusPublisher`, `K2639217_OrderStatusObserver`, `K2639217_CustomerNotificationObserver` — transactional publishing of `K2639217_OrderStatusEvent` notifications persisted in `customer_notifications`.
+3. **Strategy Pattern:** `K2639217_BillingStrategy`, `K2639217_CategoryBasedBillingStrategy`, `K2639217_CategoryStrategyRegistry`, `K2639217_CategoryBillingStrategy`, `K2639217_AbstractCategoryBillingStrategy`, and concrete category strategies (`Vegetable`, `Fruit`, `Dairy`, `Household`, `Default`).
+4. **State Pattern:** `K2639217_OrderState`, `K2639217_OrderStateFactory`, and concrete lifecycle states (`Confirmed`, `Processing`, `Packed`, `OutForDelivery`, `Delivered`, `Cancelled`) enforcing permitted transitions and cancellation rules.
+5. **Decorator Pattern:** `K2639217_BillComponent`, `K2639217_BaseBill`, `K2639217_BillDecorator`, `K2639217_DiscountDecorator`, `K2639217_DeliveryFeeDecorator`, `K2639217_TaxDecorator` — layered per-category `BigDecimal` (`HALF_UP`, scale 2) calculation with delivery fee applied once per category and tax calculated on the discounted product subtotal only.
 
 ---
 
@@ -58,7 +68,7 @@ FreshMart is a terminal-based (CLI) Java application backed by MariaDB via JDBC 
 
 ## 6. Database Setup
 
-`database/01_schema.sql` creates the 15 application tables inside the active database, so create `freshmart_db` first and grant privileges to a dedicated least-privilege application user (do not use `root` at runtime):
+`database/01_schema.sql` creates the 16 application tables inside the active database, so create `freshmart_db` first and grant privileges to a dedicated least-privilege application user (do not use `root` at runtime):
 
 ```sql
 CREATE DATABASE IF NOT EXISTS freshmart_db
@@ -72,9 +82,10 @@ FLUSH PRIVILEGES;
 
 Execute the SQL scripts in order against `freshmart_db`:
 
-1. `database/01_schema.sql` (creates all 15 tables, primary keys, foreign keys, and unique constraints)
+1. `database/01_schema.sql` (creates all 16 tables, primary keys, foreign keys, and unique constraints)
 2. `database/02_seed_categories.sql` (seeds the 4 fixed coursework categories)
 3. `database/03_seed_delivery_slots.sql` (seeds the 4 delivery time slots)
+4. *(Upgrade only)* `database/04_migration_customer_notifications.sql` (adds `customer_notifications` to existing 15-table databases; idempotent)
 
 ---
 
@@ -118,9 +129,10 @@ Customer accounts can be created directly through `[2] Customer Registration` in
 
 ## 9. Build, Test & Execution Commands
 
-- **Build and run the full automated test + JaCoCo verification suite (`138` JUnit 5 tests across `26` test classes):**
+- **Build and run the full automated test + JaCoCo verification suite (`195` JUnit 5 tests across `35` test classes):**
+  Database integration tests enforce **fail-closed isolation** and require an explicit isolated test configuration (never falling back to `config/database.properties`):
   ```powershell
-  mvn clean verify
+  mvn clean verify "-Dfreshmart.db.config=<PATH_TO_ISOLATED_TEST_PROPERTIES>" "-Dfreshmart.schema.test.config=<PATH_TO_ISOLATED_TEST_PROPERTIES>"
   ```
   Generates `target/freshmart-1.0.0.jar` and JaCoCo coverage reports in `target/site/jacoco/`.
 - **Compile and start the CLI application:**
@@ -143,12 +155,13 @@ FreshMart-Grocery-Delivery-System/
 ├── config/
 │   └── database.properties.example   # Template DB configuration
 ├── database/
-│   ├── 01_schema.sql                 # 15-table MariaDB schema
-│   ├── 02_seed_categories.sql        # Fixed Table 1 categories
-│   └── 03_seed_delivery_slots.sql    # 4 delivery time slots
+│   ├── 01_schema.sql                         # 16-table MariaDB schema
+│   ├── 02_seed_categories.sql                # Fixed Table 1 categories
+│   ├── 03_seed_delivery_slots.sql            # 4 delivery time slots
+│   └── 04_migration_customer_notifications.sql # Legacy 15->16 table migration
 ├── src/
-│   ├── main/java/com/freshmart/      # 65 production Java files (cli, database, model, repository, service, session)
-│   └── test/java/com/freshmart/      # 26 JUnit 5 test classes (138 automated tests)
+│   ├── main/java/com/freshmart/              # 99 production Java files (cli, database, model, repository, service, session)
+│   └── test/java/com/freshmart/              # 36 test source files (35 JUnit 5 test classes + 1 isolation helper)
 ├── .gitignore
 ├── pom.xml
 └── README.md
